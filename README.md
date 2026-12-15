@@ -1,39 +1,76 @@
-# 테라리움 데몬 (Terrarium Daemon) — 서버 MVP
+# 테라리움 데몬 (Terrarium Daemon)
 
-기획서 5장 1~2주차 범위(결정론적 배틀 엔진 + Hono/SQLite API + Docker)를 구현한 단일 서버입니다.
-Drive에 있던 `terrarium-daemon-mvp.zip` 골격을 출발점으로 삼았습니다.
+[웹에서 플레이](https://terrarium-daemon.qlqlf2226.workers.dev/) · [Unity 데스크톱 오버레이 설치와 조작](client-unity/TerrariumDaemon/README.md)
 
-## 실행
+6×4 보드에 생물을 배치하고 다른 테라리움과 비동기 전투를 벌입니다. 웹 클라이언트와 서버는 `src/shared/battle.ts`의 전투 규칙과 `src/shared/units.ts`의 유닛 능력치·비용 계산을 공유합니다.
+
+## 웹에서 플레이하고 설치하기
+
+1. 처음에는 인터넷에 연결한 상태로 게임을 열고 게스트로 시작합니다.
+2. 보드의 칸과 유닛을 탭하거나 클릭해 배치를 편집합니다. 생산자는 자원을 모으고, 수호자는 전열을 보호하며, 포식자는 공격을 담당합니다.
+3. **동기화**로 배치를 서버에 저장한 뒤 **침공**을 선택합니다. 상대가 없으면 배치를 조정해 다시 동기화하세요.
+4. **우편함**에서 침공 결과와 방어 기록을 확인하고 전투를 다시 보거나 보상을 수령합니다.
+
+**역할 순환**은 빈칸 → 생산자 → 포식자 → 수호자 → 빈칸 순으로 바뀝니다. 우클릭으로 레벨을 1~10 사이에서 순환하거나 도구 모음에서 레벨 조정과 지우기를 선택하세요. 마지막 편집 2초 후와 접속 중 10분마다 자동으로 동기화합니다. **컴팩트 바**는 화면 아래에 작은 조작 패널을 표시합니다.
+
+**앱 설치**를 누르거나 브라우저 메뉴에서 **홈 화면에 추가**를 선택하세요. iPhone과 iPad에서는 Safari의 공유 메뉴에서 **홈 화면에 추가**를 선택합니다. 설치한 PWA는 독립 창에서 열립니다.
+
+게스트 ID와 토큰, 배치, 마지막 동기화 정보는 해당 사이트의 브라우저 저장소에 보관합니다. 사이트 데이터를 지우면 기존 게스트에 다시 접근할 수 없습니다. 인증이 만료되면 새 게스트로 연결하고 침공과 보상 수령은 자동으로 재시도하지 않습니다.
+
+첫 온라인 방문에서 서비스 워커가 앱 화면, 스타일, 아이콘과 공유 모듈을 저장하면 오프라인에서도 기본 화면을 다시 열 수 있습니다. 온라인에서는 네트워크를 먼저 사용합니다. 게스트 인증, 동기화, 침공, 우편함과 보상 수령에는 연결이 필요합니다. `/api/*`와 `/health`는 캐시하지 않습니다. 접속하지 않은 동안의 자원은 다음 동기화 때 서버가 최대 24시간까지 정산합니다.
+
+## 로컬 실행
+
+Node.js 22 이상이 필요합니다. 웹에서 사용하는 `dist/shared` 모듈을 만들기 위해 처음 실행할 때와 공유 코드를 변경한 뒤에 빌드하세요.
+
 ```bash
-npm install
-npm test            # Vitest 28개 (엔진 17 + API 11)
-npm run typecheck
-npm run dev         # http://localhost:3001
+npm ci
+npm run build
+npm run dev          # http://localhost:3001
+# 빌드한 서버를 실행하려면 dev 대신 npm start
+```
 
+```bash
 docker build -t terrarium-daemon .
 docker run -p 3001:3001 -v td-data:/data terrarium-daemon
-./scripts/smoke.sh http://localhost:3001   # 동기화 → 침공 → 우편함 → 수령 2회(두 번째 409)
 ```
-환경 변수: `PORT`(기본 3001), `DB_PATH`(Docker 기본 `/data/terrarium_daemon.sqlite`).
 
-## 구조
-| 경로 | 내용 |
-| --- | --- |
-| `src/shared/battle.ts` | 클라이언트와 공유하는 순수 규칙: 6×4 보드 검증, 전투력, 오프라인 정산, 시드 기반 전투 |
-| `src/shared/types.ts` | 공유 타입 |
-| `src/server/db.ts` | SQLite(WAL) 스키마, 스냅샷 동기화, ±15% 매칭, 단일 트랜잭션 보상 수령 |
-| `src/server/app.ts` | Hono 라우트 (`createApp({ db, now })` — 테스트에서 시계 주입) |
-| `src/server/index.ts` | 서버 실행, 종료 시 DB 정리 |
-| `test/` | Vitest 테스트 |
+로컬 서버는 Hono와 SQLite(WAL)를 사용합니다. `PORT` 기본값은 3001이고 Docker의 `DB_PATH` 기본값은 `/data/terrarium_daemon.sqlite`입니다. 로컬에서 초기 봇 생성을 끄려면 `SEED_BOTS=false`를 설정합니다.
 
-## API
-| Method | Endpoint | Body / 응답 요점 |
+## Cloudflare Workers
+
+Workers는 정적 파일을 `ASSETS`에서 제공하고 API와 상태 확인 요청을 전역 Durable Object인 `TerrariumDO`로 전달합니다. `DoTerrariumStore`는 이 객체의 SQLite 저장소에 게스트, 보드, 전투와 보상을 기록합니다. 바인딩과 마이그레이션은 `wrangler.jsonc`에 정의합니다.
+
+```bash
+npm run typecheck:cf
+npm run cf:stage     # public과 빌드한 공유 모듈을 .wrangler-assets에 준비
+npx wrangler dev     # 로컬 Workers 실행
+```
+
+배포 계정으로 Wrangler에 로그인한 뒤 아래 명령을 사용합니다. 두 명령 모두 정적 파일을 다시 준비합니다.
+
+```bash
+npm run cf:dry-run   # 업로드 없이 배포 번들 생성
+npm run cf:deploy    # 실제 배포
+```
+
+### 자동 침공
+
+`src/server/scheduler.ts`는 마지막 자동 침공에서 6시간이 지난 플레이어를 찾습니다. 첫 자동 침공은 마지막 동기화 시각을 기준으로 합니다. 로컬 서버는 기본 1분마다(`AUTO_RAID_POLL_MS`), Workers는 매시 정각에 Cron Trigger로 대상을 확인합니다. 매칭 가능한 상대가 없으면 해당 차례를 건너뜁니다.
+
+## 게스트 인증과 API
+
+`POST /api/v1/auth/guest`에 빈 JSON 객체를 보내면 `userId`와 `token`이 발급됩니다. 이후 게임 요청에 `Authorization: Bearer <token>`을 포함하세요. 서버는 토큰 해시로 사용자를 확인하고 보드의 HP와 공격력을 역할과 레벨에 따라 다시 계산합니다.
+
+| 메서드 | 경로 | 요청과 결과 |
 | --- | --- | --- |
-| GET | `/health` | `{ ok, time }` |
-| POST | `/api/v1/terrarium/sync` | `{ userId, board }` → 직전 보드 기준 오프라인 정산(서버 시각, 24h 상한), 새 스냅샷·`powerRating` 저장 |
-| POST | `/api/v1/battles/raid` | `{ userId }` → ±15% 범위 상대 매칭(가까운 10명 중 무작위), 전투 후 결과 저장. 범위 내 상대가 없으면 404 `NO_OPPONENT_IN_RANGE` |
-| GET | `/api/v1/inbox/:userId` | `unclaimedBattles`(내 침공 보상) + `defenseReports`(24시간 내 내가 방어한 전투). 각 항목에 리플레이용 `rngSeed`와 양쪽 보드 |
-| POST | `/api/v1/inbox/claim` | `{ userId, battleId }` → 한 트랜잭션에서 `UPDATE … SET reward_claimed=1 WHERE battle_id=? AND reward_claimed=0` 후 자원 가산. 중복 요청은 409 |
+| GET | `/health` | 인증 없이 서버 상태와 시각 확인 |
+| POST | `/api/v1/terrarium/sync` | `{ board }`로 배치 저장, 전투력과 자원 정산 결과 반환 |
+| POST | `/api/v1/battles/raid` | `{}`로 전투력 ±15% 이내 상대를 찾고 없으면 ±30%까지 확대. 상대가 없으면 404, 대기 시간 중이면 429와 `Retry-After` 반환 |
+| GET | `/api/v1/inbox/:userId` | 본인의 미수령 침공 보상과 최근 24시간 방어 기록 조회 |
+| POST | `/api/v1/inbox/claim` | `{ battleId }`로 보상 수령. 중복 또는 대상이 없는 경우 409 반환 |
+
+전투 기록에 양쪽 보드와 난수 시드를 함께 저장하므로 전투 후 배치가 달라져도 당시 전투를 재현할 수 있습니다.
 
 ## 게임 규칙 (MVP 수치, 조정 가능)
 - **격자**: 6열×4행, 0열이 전열. 칸·id 중복, 범위 밖 배치는 400.
@@ -43,12 +80,12 @@ docker run -p 3001:3001 -v td-data:/data terrarium-daemon
 - **전투**: mulberry32 시드 RNG, 최대 60틱, 시간 초과는 방어 성공. 유닛은 (x, y, id) 순으로 정렬해 배열 순서와 무관하게 같은 결과.
 - **보상**: 승리 180 바이오매스 / 25 포자, 패배 45 / 5. 방어자 원본 자원은 변하지 않음(Zero-Griefing).
 
-## 클라이언트 (3주차, Unity)
-`client-unity/TerrariumDaemon/`에 Unity 6용 데스크톱 오버레이 클라이언트가 있습니다. 설치와 조작은 그 폴더의 README를 보세요.
-배틀 엔진은 C#으로 옮겼고, `npm run golden`이 만든 골든 데이터로 서버와 결과가 같은지 검사합니다.
+## Unity 클라이언트와 검증
 
-## 기획서와 다른 점
-- `async_battles`에 `attacker_board_json`, `defender_board_json` 두 열을 추가했습니다. 전투 뒤 상대가 배치를 바꿔도
-  클라이언트가 시드만으로 같은 리플레이를 재현하려면 당시 보드가 필요하기 때문입니다(전투당 수백 바이트).
-- 서버는 클라이언트가 보낸 유닛 능력치(hp/atk)를 범위 안에서 그대로 믿습니다. 능력치 계산을 서버로 옮기는 것이 다음 치트 방지 작업입니다.
-- 6시간 주기 자동 정산 침공, 인증, 침공 쿨다운/레이트 리밋은 아직 없습니다. 현재는 요청 본문의 `userId`를 그대로 믿습니다.
+[Unity 6 데스크톱 오버레이](client-unity/TerrariumDaemon/README.md)는 C#으로 옮긴 전투 엔진을 사용합니다. `npm run golden`으로 서버와 Unity의 전투 결과를 비교할 기준 데이터를 생성합니다.
+
+```bash
+npm run typecheck
+npm test
+./scripts/smoke.sh http://localhost:3001  # 새 로컬 DB에서 게스트 생성부터 중복 수령 거부까지 확인
+```

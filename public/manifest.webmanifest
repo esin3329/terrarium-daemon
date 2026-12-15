@@ -1,0 +1,17 @@
+{
+  "name": "테라리움 데몬",
+  "short_name": "테라리움",
+  "description": "작은 생태계에 유닛을 배치하고 다른 테라리움에 침공하세요.",
+  "lang": "ko",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#0f1c15",
+  "background_color": "#0b120e",
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
