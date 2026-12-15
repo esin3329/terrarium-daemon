@@ -1,0 +1,95 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { Script } from 'node:vm';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { createApp } from '../src/server/app.js';
+import { TerrariumDb } from '../src/server/db.js';
+
+const asset = (file: string) => readFileSync('public/' + file, 'utf8');
+
+describe('installable web client', () => {
+  it('declares standalone, regular and maskable icons with matching PNG dimensions', () => {
+    const manifest = JSON.parse(asset('manifest.webmanifest'));
+    expect(manifest).toMatchObject({
+      name: expect.any(String), short_name: expect.any(String), lang: 'ko',
+      start_url: './', scope: './', display: 'standalone', theme_color: '#0f1c15',
+      background_color: '#0b120e',
+    });
+    for (const [file, size] of Object.entries({
+      'icon-192.png': 192, 'icon-512.png': 512, 'icon-maskable-512.png': 512, 'apple-touch-icon.png': 180,
+    })) {
+      const png = readFileSync('public/icons/' + file);
+      expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([size, size]);
+      if (file.startsWith('apple')) {
+        expect(asset('index.html')).toContain('href="icons/apple-touch-icon.png"');
+      } else {
+        expect(manifest.icons).toContainEqual(expect.objectContaining({
+          src: './icons/' + file, sizes: size + 'x' + size, type: 'image/png',
+          ...(file.includes('maskable') ? { purpose: 'maskable' } : {}),
+        }));
+      }
+    }
+  });
+
+  it('keeps scripts and styles external under the static host CSP', () => {
+    const html = asset('index.html');
+    expect(html).not.toMatch(/<style\b|\s(?:on[\w-]+|style)\s*=/i);
+    expect(html.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi))
+      .toEqual(['<script type="module" src="app.js"></script>']);
+    expect(asset('app.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
+  });
+
+  it('bypasses API, health, cross-origin and non-GET requests before respondWith', () => {
+    const origin = 'https://example.test';
+    const events: Record<string, (event: unknown) => void> = {};
+    const fetch = vi.fn(async () => new Response('shell'));
+    new Script(asset('sw.js')).runInNewContext({
+      URL, fetch, self: {
+        location: { origin },
+        addEventListener(name: string, handler: (event: unknown) => void) { events[name] = handler; },
+      },
+    });
+    const respondWith = vi.fn();
+    for (const [path, method] of [
+      ['/api/v1/inbox/me', 'GET'], ['/health?check=1', 'GET'], ['/app.js', 'POST'],
+      ['https://elsewhere.test/', 'GET'],
+    ]) {
+      events.fetch({ request: new Request(new URL(path, origin), { method }), respondWith });
+    }
+    expect(respondWith).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    events.fetch({ request: new Request(origin + '/app.js'), respondWith });
+    expect(respondWith).toHaveBeenCalledOnce();
+  });
+});
+
+describe('web static hosting', () => {
+  // CI runs tests before the build. Exercise the real emitted ES modules on clean checkouts.
+  beforeAll(() => {
+    execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'tsconfig.build.json']);
+  }, 30000);
+
+  it('serves the shell and shared engine with browser MIME types and confines paths', async () => {
+    const db = new TerrariumDb(':memory:');
+    try {
+      const app = createApp({ db, staticDir: 'public', sharedDir: 'dist/shared' });
+      for (const [path, type] of Object.entries({
+        '/': 'text/html', '/app.js': 'text/javascript', '/style.css': 'text/css',
+        '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript',
+        '/shared/battle.js': 'text/javascript', '/shared/units.js': 'text/javascript',
+      })) {
+        const response = await app.request(path);
+        expect(response.status, path).toBe(200);
+        expect(response.headers.get('content-type')?.split(';')[0]).toBe(type);
+        expect((await response.text()).length).toBeGreaterThan(0);
+      }
+      // Encoded separators survive URL normalization and reach the server's path guard.
+      for (const path of ['/../package.json', '/..%2Fpackage.json', '/shared/..%2Fserver/app.js']) {
+        expect([403, 404]).toContain((await app.request(path)).status);
+      }
+    } finally {
+      db.close();
+    }
+  });
+});

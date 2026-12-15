@@ -1,0 +1,499 @@
+import {
+  calculateOfflineYield, computePowerRating, ENGINE_VERSION, GRID_COLS, GRID_ROWS,
+  PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN, resolveAsyncBattle, validateBoard,
+} from './shared/battle.js';
+import {
+  createStarterBoard, createUnit, getBoardCost, hydrateBoard, MAX_UNIT_LEVEL, STARTER_BUDGET,
+} from './shared/units.js';
+const $ = id => document.getElementById(id);
+const names = { PRODUCER: '생산자', PREDATOR: '포식자', GUARDIAN: '수호자' };
+const roles = Object.keys(names);
+const seconds = () => Math.floor(Date.now() / 1000);
+const fmt = n => n.toLocaleString('ko-KR');
+const signed = n => (n > 0 ? '+' : '') + fmt(n);
+const status = message => { $('status').textContent = message; };
+
+function node(tag, text, className) {
+  const el = document.createElement(tag);
+  if (text !== undefined) el.textContent = text;
+  if (className) el.className = className;
+  return el;
+}
+
+function sprite(role) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  const use = document.createElementNS(ns, 'use');
+  use.setAttribute('href', '#' + role);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('sprite', role);
+  svg.append(use);
+  return svg;
+}
+
+function read(key) {
+  try { return localStorage.getItem('td.' + key); }
+  catch { return null; }
+}
+
+function save(key, value) {
+  try {
+    if (value == null) localStorage.removeItem('td.' + key);
+    else localStorage.setItem('td.' + key, value);
+  } catch { status('브라우저 저장소를 사용할 수 없어요.'); }
+}
+
+function loadBoard(value) {
+  try {
+    const data = JSON.parse(value);
+    if (data?.biomeId === 'moss-cave' && !validateBoard(data).length) return hydrateBoard(data);
+  } catch { /* Invalid local data cannot be sent to the server. */ }
+  return createStarterBoard();
+}
+
+let userId = read('userId');
+let token = read('authToken');
+let board = loadBoard(read('board'));
+let boardRevision = 0;
+let syncedRevision = -1;
+let snapshot = null;
+try {
+  const cached = JSON.parse(read('snapshot'));
+  if (token && cached?.userId === userId && cached.totals && !validateBoard(cached.board).length) {
+    snapshot = cached;
+  }
+} catch { /* A fresh sync will restore the resource display. */ }
+let totals = snapshot?.totals ?? STARTER_BUDGET;
+let busy = false;
+let cooldown = 0;
+let editTimer;
+let selected = GRID_COLS;
+let mode = 0;
+let inbox;
+let rewards = true;
+
+function persistSnapshot() {
+  if (snapshot) save('snapshot', JSON.stringify({ ...snapshot, totals }));
+}
+
+function hud() {
+  const saved = snapshot?.board ?? { units: [] };
+  const idle = calculateOfflineYield(saved, snapshot?.syncedAt ?? seconds(), seconds());
+  const rates = calculateOfflineYield(board, 0, 120);
+  const upkeep = board.units.reduce((sum, u) => sum + (u.role === 'PREDATOR' ? u.level : 0), 0)
+    * PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN;
+  $('bio').textContent = fmt(totals.biomass);
+  $('spores').textContent = fmt(totals.spores);
+  $('power').textContent = fmt(computePowerRating(board));
+  $('count').textContent = `유닛 ${board.units.length} / ${GRID_COLS * GRID_ROWS}`;
+  $('net').textContent = `+${rates.biomassEarned / 2}/분 · 유지비 ${upkeep}/분`;
+  $('rate').textContent = `+${rates.sporesEarned / 2}/분`;
+  $('idle').textContent = `방치 예상 · 바이오매스 +${fmt(idle.biomassEarned)} · 포자 +${fmt(idle.sporesEarned)}`;
+  const before = getBoardCost(saved);
+  const after = getBoardCost(board);
+  const bio = after.biomass - before.biomass;
+  const spores = after.spores - before.spores;
+  const enough = bio <= totals.biomass + idle.biomassEarned && spores <= totals.spores + idle.sporesEarned;
+  $('cost').textContent = `비용 차이 · 바이오매스 ${signed(bio)} / 포자 ${signed(spores)}`;
+  $('afford').textContent = enough ? '배치 가능' : '자원 부족';
+  $('afford').classList.toggle('warning', !enough);
+  const left = Math.max(0, cooldown - seconds());
+  $('raidLabel').textContent = left ? `침공 ${left}초` : '침공';
+  $('raid').disabled = busy || !!left || !navigator.onLine;
+  $('guest').textContent = userId || '게스트';
+}
+
+function drawCell(cell, unit, front, active = false) {
+  cell.replaceChildren();
+  cell.className = 'cell';
+  cell.classList.toggle('front', front);
+  cell.classList.toggle('selected', active);
+  if (!unit) return;
+  cell.classList.add(unit.role);
+  const bar = node('progress', undefined, 'hp-bar');
+  bar.max = bar.value = unit.hp;
+  bar.setAttribute('aria-label', 'HP');
+  const label = unit.role === 'GUARDIAN' ? '방' : names[unit.role][0];
+  cell.append(sprite(unit.role), node('small', `${label} Lv.${unit.level}`), bar);
+}
+
+const unitAt = i => board.units.find(u => u.y * GRID_COLS + u.x === i);
+function renderBoard() {
+  for (const [i, cell] of Array.from($('board').children).entries()) {
+    const u = unitAt(i);
+    const label = u ? `${names[u.role]} Lv.${u.level} · HP ${u.hp} · ATK ${u.atk}` : '빈칸';
+    cell.title = `${i % GRID_COLS + 1}열 ${Math.floor(i / GRID_COLS) + 1}행 · ${label}`;
+    cell.setAttribute('aria-label', cell.title);
+    drawCell(cell, u, i % GRID_COLS === 0, i === selected);
+  }
+  const u = unitAt(selected);
+  $('unit').replaceChildren();
+  if (u) {
+    $('unit').append(sprite(u.role), node('b', `${names[u.role]} Lv.${u.level}`),
+      node('small', `HP ${u.hp} · ATK ${u.atk}`));
+  } else $('unit').textContent = '빈칸';
+  hud();
+}
+
+function scheduleSync() {
+  clearTimeout(editTimer);
+  editTimer = setTimeout(() => {
+    if (busy) scheduleSync();
+    else run(sync);
+  }, 2000);
+}
+
+function change(next) {
+  if (busy) return;
+  if (validateBoard(next).length) {
+    status('최소 한 유닛을 남겨 주세요.');
+    renderBoard();
+    return;
+  }
+  board = next;
+  boardRevision++;
+  save('board', JSON.stringify(board));
+  renderBoard();
+  status('배치 변경됨 · 2초 후 자동 동기화');
+  scheduleSync();
+}
+
+function edit(i, action) {
+  if (busy) return;
+  selected = i;
+  const old = unitAt(i);
+  let level = old?.level ?? 1;
+  let role = old?.role;
+  if (action === 0) role = roles[roles.indexOf(role) + 1];
+  else if (!old) return renderBoard();
+  else if (action === 1) level = level % MAX_UNIT_LEVEL + 1;
+  else if (action === 2) level = Math.max(1, level - 1);
+  else role = undefined;
+  const units = board.units.filter(u => u !== old);
+  if (role) units.push(createUnit(role, level, i % GRID_COLS, Math.floor(i / GRID_COLS)));
+  change({ ...board, units });
+}
+
+for (let i = 0; i < GRID_COLS * GRID_ROWS; i++) {
+  const cell = node('button');
+  cell.addEventListener('click', () => edit(i, mode));
+  cell.addEventListener('contextmenu', e => { e.preventDefault(); edit(i, 1); });
+  $('board').append(cell);
+}
+Array.from($('tools').children).forEach((button, index) => {
+  button.addEventListener('click', () => {
+    $('tools').children[mode].setAttribute('aria-pressed', 'false');
+    mode = index;
+    button.setAttribute('aria-pressed', 'true');
+  });
+});
+$('reset').addEventListener('click', () => change(createStarterBoard()));
+
+async function request(path, data) {
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (data) headers['Content-Type'] = 'application/json';
+  const response = await fetch('/api/v1/' + path, {
+    method: data ? 'POST' : 'GET', headers, body: JSON.stringify(data),
+    signal: AbortSignal.timeout(15000),
+  });
+  const result = await response.json();
+  if (!response.ok) throw Object.assign(new Error(result.error), result, { status: response.status });
+  return result;
+}
+
+async function authenticate() {
+  if (token && userId) return;
+  let guest;
+  try { guest = await request('auth/guest', userId ? { userId } : {}); }
+  catch (e) {
+    if (e.status !== 409 || e.error !== 'USER_ALREADY_EXISTS') throw e;
+    guest = await request('auth/guest', {});
+  }
+  userId = guest.userId;
+  token = guest.token;
+  save('userId', userId);
+  save('authToken', token);
+  hud();
+}
+
+const errors = {
+  NO_OPPONENT_IN_RANGE: '비슷한 전투력의 상대가 없어요.',
+  SNAPSHOT_NOT_FOUND: '먼저 동기화해 주세요.',
+  RAID_COOLDOWN: '다음 침공까지 기다려 주세요.',
+  INSUFFICIENT_RESOURCES: '자원이 부족해요. 유닛 수나 레벨을 낮춰 주세요.',
+  RATE_LIMITED: '요청이 많아요. 잠시 후 다시 시도해 주세요.',
+  INVALID_BOARD: '배치를 확인해 주세요.',
+};
+
+function controls() {
+  $('connection').textContent = navigator.onLine ? '온라인' : '오프라인';
+  $('connection').classList.toggle('warning', !navigator.onLine);
+  for (const button of document.querySelectorAll('#sync,#inbox,#all,.claim')) {
+    button.disabled = busy || !navigator.onLine;
+  }
+  for (const button of document.querySelectorAll('#board button,#reset')) {
+    button.disabled = busy;
+  }
+  hud();
+}
+
+async function run(action) {
+  if (busy) return;
+  if (!navigator.onLine) return status('오프라인 · 연결되면 배치를 동기화합니다.');
+  busy = true;
+  controls();
+  try {
+    await authenticate();
+    await action();
+  } catch (e) {
+    if (e.status === 401 && e.error === 'UNAUTHORIZED') {
+      clearTimeout(editTimer);
+      token = inbox = snapshot = null;
+      syncedRevision = -1;
+      cooldown = 0;
+      totals = STARTER_BUDGET;
+      save('authToken', null);
+      save('snapshot', null);
+      renderInbox();
+      clearReplay();
+      try {
+        await authenticate();
+        status('인증 만료 · 새 게스트로 연결했어요. 다시 시도해 주세요.');
+      } catch { status('인증 만료 · 다시 연결해 주세요.'); }
+    } else {
+      if (e.status === 429 && e.error === 'RAID_COOLDOWN') cooldown = seconds() + e.retryAfterSeconds;
+      status(errors[e.error] ?? '요청을 완료하지 못했어요. 연결을 확인해 주세요.');
+    }
+  } finally {
+    busy = false;
+    controls();
+  }
+}
+
+async function sync() {
+  clearTimeout(editTimer);
+  if (validateBoard(board).length) throw new Error('INVALID_BOARD');
+  const revision = boardRevision;
+  const result = await request('terrarium/sync', { board });
+  syncedRevision = revision;
+  totals = result.totals;
+  snapshot = { userId, board: result.board, syncedAt: result.syncedAt };
+  persistSnapshot();
+  if (revision === boardRevision) {
+    board = result.board;
+    save('board', JSON.stringify(board));
+    const y = result.offlineYield;
+    status(y.elapsedSeconds >= 60
+      ? `방치 정산 · 바이오매스 +${y.biomassEarned} · 포자 +${y.sporesEarned}` : '동기화 완료');
+    renderBoard();
+  }
+}
+
+async function loadInbox() {
+  inbox = await request('inbox/' + encodeURIComponent(userId));
+  renderInbox();
+}
+
+async function raid() {
+  const revision = boardRevision;
+  if (syncedRevision !== revision) await sync();
+  if (boardRevision !== revision) {
+    status('배치가 변경되어 침공을 취소했어요. 다시 시도해 주세요.');
+    return;
+  }
+  const result = await request('battles/raid', {});
+  status(`침공 ${result.outcome.winnerSide === 'ATTACKER' ? '성공' : '실패'} · 상대 전투력 ${result.defenderPower}`);
+  rewards = true;
+  await loadInbox();
+  const battle = inbox.unclaimedBattles.find(b => b.battleId === result.battleId);
+  if (battle) play(battle);
+}
+
+async function claim(battles) {
+  let received = 0;
+  let stale = false;
+  for (const { battleId } of battles) {
+    try {
+      const result = await request('inbox/claim', { battleId });
+      totals = result.totals;
+      persistSnapshot();
+      received++;
+    } catch (e) {
+      if (e.status !== 409 || e.error !== 'ALREADY_CLAIMED_OR_NOT_FOUND') throw e;
+      stale = true;
+    }
+    inbox.unclaimedBattles = inbox.unclaimedBattles.filter(b => b.battleId !== battleId);
+    renderInbox();
+  }
+  await loadInbox();
+  // Sync also writes the board. Never submit pending edits just to refresh balances.
+  if (stale && syncedRevision === boardRevision) await sync();
+  status(received ? `보상 ${received}건 수령 완료` : '이미 받은 보상이에요.');
+}
+
+function renderInbox() {
+  $('rewards').textContent = `보상 (${inbox?.unclaimedBattles.length ?? 0})`;
+  $('defenses').textContent = `방어 (${inbox?.defenseReports.length ?? 0})`;
+  $('rewards').setAttribute('aria-pressed', String(rewards));
+  $('defenses').setAttribute('aria-pressed', String(!rewards));
+  const list = (rewards ? inbox?.unclaimedBattles : inbox?.defenseReports) ?? [];
+  $('all').hidden = !rewards || !list.length;
+  $('rows').replaceChildren();
+  if (!list.length) {
+    const empty = node('div', undefined, 'empty');
+    empty.append(sprite('mail'), rewards ? '받을 보상이 없어요.' : '최근 24시간 동안 방어 기록이 없어요.');
+    $('rows').append(empty);
+  }
+  for (const b of list) {
+    const row = node('div', undefined, 'line row');
+    const win = b.winnerSide === (rewards ? 'ATTACKER' : 'DEFENDER');
+    const info = node('div', `${win ? '승리' : '패배'} · ${rewards ? b.defenderId : b.attackerId}`);
+    info.append(node('small', rewards ? `바이오매스 +${b.reward.biomass} · 포자 +${b.reward.spores}`
+      : new Date(b.createdAt * 1000).toLocaleString('ko-KR')));
+    const view = node('button', '보기');
+    view.addEventListener('click', () => play(b));
+    row.append(info, view);
+    if (rewards) {
+      const take = node('button', '받기', 'claim');
+      take.disabled = busy || !navigator.onLine;
+      take.addEventListener('click', () => run(() => claim([b])));
+      row.append(take);
+    }
+    $('rows').append(row);
+  }
+}
+let frame;
+function team(element, teamBoard, mirror) {
+  const cells = new Map();
+  element.replaceChildren();
+  for (let y = 0; y < GRID_ROWS; y++) {
+    for (let col = 0; col < GRID_COLS; col++) {
+      const x = mirror ? GRID_COLS - 1 - col : col;
+      const unit = teamBoard?.units.find(u => u.x === x && u.y === y);
+      const cell = node('div');
+      drawCell(cell, unit, x === 0);
+      element.append(cell);
+      if (unit) cells.set(unit.id, { cell, bar: cell.querySelector('progress'), name: names[unit.role] });
+    }
+  }
+  return cells;
+}
+
+function clearReplay() {
+  cancelAnimationFrame(frame);
+  team($('attack'), null, true);
+  team($('defend'), null, false);
+  $('timeline').value = 0;
+  $('parity').textContent = '';
+  $('log').textContent = '침공하거나 우편함에서 전투를 선택하세요.';
+  $('again').disabled = $('skip').disabled = true;
+  $('again').onclick = $('skip').onclick = null;
+}
+
+function play(battle) {
+  clearReplay();
+  const { attackerBoard, defenderBoard, rngSeed } = battle;
+  const outcome = resolveAsyncBattle(attackerBoard, defenderBoard, rngSeed);
+  const match = outcome.winnerSide === battle.winnerSide;
+  $('parity').textContent = `엔진 v${ENGINE_VERSION} ${match ? '일치 ✓' : '불일치'}`;
+  $('parity').classList.toggle('warning', !match);
+  const attack = team($('attack'), attackerBoard, true);
+  const defense = team($('defend'), defenderBoard, false);
+  const log = $('log');
+  log.replaceChildren(node('div', `${battle.attackerId} → ${battle.defenderId}`));
+  const steps = outcome.log;
+  $('timeline').max = steps.length;
+  $('skip').disabled = $('again').disabled = false;
+  let elapsed = 0;
+  let previous = performance.now();
+  let index = 0;
+
+  function advance(end) {
+    while (index < end) {
+      const step = steps[index++];
+      const attacking = step.actorSide === 'ATTACKER';
+      const actor = (attacking ? attack : defense).get(step.actorId);
+      const target = (attacking ? defense : attack).get(step.targetId);
+      for (const el of $('arena').querySelectorAll('.actor,.target')) el.classList.remove('actor', 'target');
+      actor.cell.classList.add('actor');
+      target.cell.classList.add('target');
+      actor.bar.value = step.actorRemainingHp;
+      target.bar.value = step.targetRemainingHp;
+      if (!actor.bar.value) actor.cell.classList.add('dead');
+      if (!target.bar.value) target.cell.classList.add('dead');
+      const entry = node('div', `${step.tick}턴 · ${attacking ? '공격' : '방어'} ${actor.name} → ${target.name} -${step.damage}`);
+      if (step.reflected) entry.append(node('b', ` 반사 -${step.reflected}`, 'reflect'));
+      log.append(entry);
+    }
+    $('timeline').value = index;
+    if (index === steps.length) {
+      log.append(node('b', `${outcome.winnerSide === 'ATTACKER' ? '공격' : '방어'} 진영 승리 · ${outcome.totalTicks}턴`));
+      $('skip').disabled = true;
+    }
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function animate(now) {
+    elapsed += (now - previous) * Number($('speed').value);
+    previous = now;
+    const end = Math.min(steps.length, Math.floor(elapsed * steps.length / 30000));
+    if (end > index) advance(end);
+    if (index < steps.length) frame = requestAnimationFrame(animate);
+  }
+  $('skip').onclick = () => { cancelAnimationFrame(frame); advance(steps.length); };
+  $('again').onclick = () => play(battle);
+  frame = requestAnimationFrame(animate);
+  $('arena').scrollIntoView({ block: 'nearest' });
+}
+
+$('sync').addEventListener('click', () => run(sync));
+$('raid').addEventListener('click', () => run(raid));
+$('inbox').addEventListener('click', () => run(async () => {
+  await loadInbox();
+  $('mailbox').scrollIntoView({ block: 'nearest' });
+  status('우편함 업데이트 완료');
+}));
+$('all').addEventListener('click', () => run(() => claim(inbox.unclaimedBattles)));
+$('rewards').addEventListener('click', () => { rewards = true; renderInbox(); });
+$('defenses').addEventListener('click', () => { rewards = false; renderInbox(); });
+$('compact').addEventListener('click', () => {
+  const compact = document.body.classList.toggle('compact');
+  $('compact').setAttribute('aria-pressed', String(compact));
+  $('compact').lastChild.textContent = compact ? '전체 화면' : '컴팩트 바';
+});
+
+let installPrompt;
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  installPrompt = event;
+});
+$('install').addEventListener('click', async () => {
+  if (!installPrompt) return $('hint').showModal();
+  const prompt = installPrompt;
+  installPrompt = null;
+  await prompt.prompt();
+});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => status('오프라인 저장에 실패했어요.'));
+}
+
+function connect() {
+  controls();
+  run(async () => {
+    try { await sync(); }
+    catch (e) {
+      if (e.error !== 'INSUFFICIENT_RESOURCES') throw e;
+      status(errors[e.error]);
+    }
+    await loadInbox();
+  });
+}
+window.addEventListener('online', connect);
+window.addEventListener('offline', () => { controls(); status('오프라인 · 배치를 기기에 저장합니다.'); });
+renderBoard();
+renderInbox();
+clearReplay();
+connect();
+setInterval(hud, 1000);
+setInterval(() => run(sync), 10 * 60 * 1000);

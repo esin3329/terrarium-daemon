@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>테라리움 데몬 · Terrarium Daemon</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="theme-color" content="#0f1c15">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" class="symbols">
+  <symbol id="leaf" viewBox="0 0 24 24"><path d="M12 22v-7Q1 15 2 5q10 0 10 10 0-12 10-13 1 11-10 13"/></symbol>
+  <symbol id="dots" viewBox="0 0 24 24"><circle cx="8" cy="8" r="5"/><circle cx="17" cy="15" r="4"/><circle cx="6" cy="19" r="2"/><circle cx="19" cy="4" r="1.5"/></symbol>
+  <symbol id="bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 10-13h-8z"/></symbol>
+  <symbol id="mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/></symbol>
+  <symbol id="refresh" viewBox="0 0 24 24"><path d="M21 10a9 9 0 0 0-16-4L3 9m0-6v6h6m-6 5a9 9 0 0 0 16 4l2-3m0 6v-6h-6"/></symbol>
+  <symbol id="swords" viewBox="0 0 24 24"><path d="m3 3 4 1 12 13-2 2L4 7zM3 21l7-7M14 10l6-6 1-1-1 4-4 5M4 14l6 6m4 0 6-6m-2 4 3 3"/></symbol>
+  <symbol id="screen" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 16h12"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M3 15v5h18v-5"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m10 9 5 3-5 3z"/></symbol>
+  <symbol id="PRODUCER" viewBox="0 0 64 56">
+    <path fill="#a2ef52" d="M32 24Q7 23 9 6q21 0 23 18Q33 3 55 2q-1 18-23 22"/>
+    <path fill="currentColor" d="M5 44Q6 30 23 22q9-5 18 0 17 8 18 22 0 10-27 9T5 44"/>
+    <path fill="#c5ff98" d="M14 35q5-12 21-11-14 4-21 11"/>
+    <path stroke="#143828" stroke-width="4" stroke-linecap="round" d="M22 36v4m20-4v4"/>
+    <path d="M28 42q4 5 8 0" fill="none" stroke="#143828" stroke-width="2"/>
+  </symbol>
+  <symbol id="PREDATOR" viewBox="0 0 64 56">
+    <path fill="currentColor" d="M4 49 9 32 2 22l12 1L10 6l15 10L32 2l7 14L54 6l-4 17 12-1-7 10 5 17-13 4H17Z"/>
+    <path fill="#621f33" d="m15 45 4-10h26l4 10-5 5H20Z"/>
+    <path fill="#fff3d6" d="m17 23 10 4-7 2m27-6-10 4 7 2M20 35l5 8 4-8m6 0 4 8 5-8M27 50l5-6 5 6"/>
+  </symbol>
+  <symbol id="GUARDIAN" viewBox="0 0 64 56">
+    <path fill="#a0ecff" d="M18 28 13 13l10 3L32 1l8 15 11-3-5 18Z"/>
+    <path fill="currentColor" d="m8 33 7-11 17-6 17 6 7 11-5 17-19 4-19-4Z"/>
+    <path fill="#203f71" d="m15 33 17-5 17 5-4 10-13 4-13-4Z"/>
+    <path fill="#99ffff" d="m21 34 8 2-2 4-5-1m21-5-8 2 2 4 5-1"/>
+    <path fill="#4684d9" d="m1 49 2-12 10-2 5 15-11 3m56-4-2-12-10-2-5 15 11 3"/>
+  </symbol>
+</svg>
+<main>
+  <header>
+    <div class="line identity"><span id="connection"></span><span id="guest">게스트</span></div>
+    <h1><img src="favicon.svg" alt="">테라리움 데몬<small>TERRARIUM DAEMON</small></h1>
+    <div class="line"><button id="compact" aria-pressed="false"><svg><use href="#screen"/></svg>컴팩트 바</button>
+      <button id="install"><svg><use href="#download"/></svg>앱 설치</button></div>
+  </header>
+  <section class="hud" aria-label="자원과 행동">
+    <div class="metric"><svg><use href="#leaf"/></svg>바이오매스<strong id="bio"></strong><small id="net"></small></div>
+    <div class="metric"><svg><use href="#dots"/></svg>포자<strong id="spores"></strong><small id="rate"></small></div>
+    <div class="metric"><svg><use href="#bolt"/></svg>전투력<strong id="power"></strong><small id="count"></small></div>
+    <div class="actions line"><button id="sync"><svg><use href="#refresh"/></svg>동기화</button>
+      <button id="raid"><svg><use href="#swords"/></svg><span id="raidLabel">침공</span></button>
+      <button id="inbox"><svg><use href="#mail"/></svg>우편함</button></div>
+  </section>
+  <div class="feedback line"><span id="status" role="status">연결 중…</span><span id="idle"></span></div>
+  <div class="layout">
+    <section class="editor">
+      <div class="line heading"><h2><svg><use href="#leaf"/></svg>내 테라리움</h2><button id="reset">초기 배치</button></div>
+      <div id="tools" class="line">
+        <button aria-pressed="true"><svg><use href="#refresh"/></svg>역할 순환</button>
+        <button aria-pressed="false">레벨 +1</button><button aria-pressed="false">레벨 -1</button><button aria-pressed="false">지우기</button>
+      </div>
+      <div class="line hint"><span>전열 · 방어 +10%</span><span>좌클릭으로 편집 · 우클릭으로 레벨 순환</span></div>
+      <div id="board" class="grid"></div>
+      <div class="line legend"><span class="PRODUCER">생 · 생산자</span><span class="PREDATOR">포 · 포식자</span><span class="GUARDIAN">방 · 수호자</span></div>
+      <div class="inspect line"><div id="unit"></div><div><b id="cost"></b><small id="afford"></small></div></div>
+    </section>
+    <section id="arena">
+      <div class="line heading"><h2><svg><use href="#play"/></svg>전투 리플레이</h2><small id="parity"></small></div>
+      <div class="fight">
+        <div>공격 진영<div id="attack" class="grid"></div></div><em>VS</em>
+        <div>방어 진영<div id="defend" class="grid"></div></div>
+      </div>
+      <progress class="replay-bar" id="timeline" aria-label="리플레이 진행률" value="0" max="1"></progress>
+      <div class="line controls">
+        <select id="speed" aria-label="재생 속도"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+        <button id="again" disabled>다시 보기</button><button id="skip" disabled>건너뛰기</button>
+      </div>
+      <div id="log" tabindex="0" aria-label="전투 기록">침공하거나 우편함에서 전투를 선택하세요.</div>
+    </section>
+    <section id="mailbox">
+      <div class="line heading"><h2><svg><use href="#mail"/></svg>우편함</h2><button id="all" hidden>모두 받기</button></div>
+      <div class="line tabs"><button id="rewards" aria-pressed="true">보상 (0)</button><button id="defenses" aria-pressed="false">방어 (0)</button></div>
+      <div id="rows"></div>
+    </section>
+  </div>
+</main>
+<dialog id="hint"><h2>테라리움 데몬 설치</h2><p>iPhone 또는 iPad에서는 Safari의 공유 메뉴에서 ‘홈 화면에 추가’를 선택하세요.</p><p>다른 브라우저에서는 메뉴에서 ‘앱 설치’ 또는 ‘홈 화면에 추가’를 찾아보세요.</p><form method="dialog"><button>닫기</button></form></dialog>
+</body>
+</html>
