@@ -38,13 +38,26 @@ namespace TerrariumDaemon.Client
         [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder s, int max);
-        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")] static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int idx, IntPtr v);
-        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")] static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int idx);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", ExactSpelling = true)] static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int idx, IntPtr v);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", ExactSpelling = true)] static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int idx);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongW", ExactSpelling = true)] static extern int SetWindowLong32(IntPtr hWnd, int idx, int v);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW", ExactSpelling = true)] static extern int GetWindowLong32(IntPtr hWnd, int idx);
+        [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hWnd, out RECT r);
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int w, int h, uint flags);
         [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint param, ref RECT r, uint winIni);
         [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
         [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr hWnd, ref POINT p);
         [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref MARGINS m);
+
+        static uint GetStyle(IntPtr hwnd, int index) => IntPtr.Size == 8
+            ? unchecked((uint)GetWindowLongPtr64(hwnd, index).ToInt64())
+            : unchecked((uint)GetWindowLong32(hwnd, index));
+
+        static void SetStyle(IntPtr hwnd, int index, uint style)
+        {
+            if (IntPtr.Size == 8) SetWindowLongPtr64(hwnd, index, new IntPtr((long)style));
+            else SetWindowLong32(hwnd, index, unchecked((int)style));
+        }
 
         IntPtr _hwnd;
         bool _passThrough;
@@ -78,8 +91,8 @@ namespace TerrariumDaemon.Client
             OverlayWidth = width; OverlayHeight = height;
             Screen.SetResolution(width, height, FullScreenMode.Windowed);
 
-            SetWindowLongPtr64(_hwnd, GWL_STYLE, new IntPtr((long)(WS_POPUP | WS_VISIBLE)));
-            SetWindowLongPtr64(_hwnd, GWL_EXSTYLE, new IntPtr((long)(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST)));
+            SetStyle(_hwnd, GWL_STYLE, (WS_POPUP | WS_VISIBLE));
+            SetStyle(_hwnd, GWL_EXSTYLE, (WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST));
             var margins = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
             DwmExtendFrameIntoClientArea(_hwnd, ref margins); // per-pixel alpha from the swap chain
             SetWindowPos(_hwnd, HWND_TOPMOST, work.Left, work.Bottom - height, width, height, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
@@ -91,17 +104,23 @@ namespace TerrariumDaemon.Client
             bool overUi = IsCursorOverUi();
             if (overUi == !_passThrough) return;
             _passThrough = !overUi;
-            uint ex = (uint)GetWindowLongPtr64(_hwnd, GWL_EXSTYLE).ToInt64();
+            uint ex = GetStyle(_hwnd, GWL_EXSTYLE);
             ex = _passThrough ? (ex | WS_EX_TRANSPARENT) : (ex & ~WS_EX_TRANSPARENT);
-            SetWindowLongPtr64(_hwnd, GWL_EXSTYLE, new IntPtr((long)ex));
-            SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            SetStyle(_hwnd, GWL_EXSTYLE, ex);
+            SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }
 
         /// <summary>Uses the OS cursor (Unity gets no mouse events while the window is click-through).</summary>
         bool IsCursorOverUi()
         {
             if (EventSystem.current == null || !GetCursorPos(out POINT p) || !ScreenToClient(_hwnd, ref p)) return false;
-            var data = new PointerEventData(EventSystem.current) { position = new Vector2(p.X, Screen.height - p.Y) };
+            if (!GetClientRect(_hwnd, out RECT client)) return false;
+            float clientW = client.Right - client.Left;
+            float clientH = client.Bottom - client.Top;
+            if (clientW <= 0 || clientH <= 0) return false;
+            float ux = p.X * (Screen.width / clientW);
+            float uy = Screen.height - p.Y * (Screen.height / clientH);
+            var data = new PointerEventData(EventSystem.current) { position = new Vector2(ux, uy) };
             _hits.Clear();
             EventSystem.current.RaycastAll(data, _hits);
             return _hits.Count > 0;

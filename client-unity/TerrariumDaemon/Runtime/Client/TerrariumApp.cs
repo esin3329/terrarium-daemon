@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -22,20 +21,24 @@ namespace TerrariumDaemon.Client
         [Tooltip("Delay after an edit before syncing the new arrangement.")] public float syncAfterEditSeconds = 2f;
 
         const string PrefServer = "td.server", PrefUser = "td.userId", PrefBoard = "td.board";
+        const string PrefToken = "td.authToken", PrefTokenServer = "td.authServer";
         const float RefW = 1920, RefH = 162;
 
         TerrariumApiClient _api;
-        string _userId;
+        string _userId, _authToken, _serverBase;
+        long _biomass, _spores;
+        int _boardRevision;
         TerrariumBoard _board;
         InboxResponse _inbox;
         float _nextSyncAt, _editSyncAt = -1;
-        bool _busy;
+        bool _busy, _starting = true;
 
         BoardGrid _myGrid;
         ReplayPlayer _replay;
-        Text _status, _resources, _inboxTitle;
-        Transform _inboxRoot;
-        readonly List<GameObject> _inboxRows = new List<GameObject>();
+        Text _status, _resources;
+        Button _rewardsTab, _defenseTab, _claimAll;
+        ScrollRect _inboxScroll;
+        bool _showRewards = true;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void AutoStart()
@@ -50,13 +53,17 @@ namespace TerrariumDaemon.Client
             Application.targetFrameRate = 30; // a desktop daemon should stay light
             QualitySettings.vSyncCount = 0;
 
-            _api = new TerrariumApiClient(ResolveServerUrl());
+            _serverBase = ResolveServerUrl().TrimEnd('/');
+            _api = new TerrariumApiClient(_serverBase);
             _userId = PlayerPrefs.GetString(PrefUser, "");
             if (string.IsNullOrEmpty(_userId))
             {
                 _userId = "player-" + Guid.NewGuid().ToString("N").Substring(0, 10);
                 PlayerPrefs.SetString(PrefUser, _userId);
             }
+            // Never forward a stored bearer token to a different -server destination.
+            if (PlayerPrefs.GetString(PrefTokenServer, "") == _serverBase)
+                _authToken = PlayerPrefs.GetString(PrefToken, "");
             _board = LoadBoard();
 
             SetupCamera();
@@ -66,17 +73,20 @@ namespace TerrariumDaemon.Client
 
         async void Start()
         {
-            RenderMyBoard();
-            await SyncNow();
-            await RefreshInbox();
             _nextSyncAt = Time.unscaledTime + syncIntervalSeconds;
+            _myGrid.ShowBoard(_board);
+            SetResources(_biomass, _spores, BattleEngine.ComputePowerRating(_board));
+            await SyncBoard();
+            // A rejected board can still have inbox rewards that cover the shortfall.
+            if (!string.IsNullOrEmpty(_authToken)) await RefreshInbox();
+            _starting = false;
         }
 
         async void Update()
         {
-            if (_busy) return;
-            if (_editSyncAt > 0 && Time.unscaledTime >= _editSyncAt) { _editSyncAt = -1; await SyncNow(); }
-            else if (Time.unscaledTime >= _nextSyncAt) { _nextSyncAt = Time.unscaledTime + syncIntervalSeconds; await SyncNow(); }
+            if (_starting || _busy) return;
+            if (_editSyncAt > 0 && Time.unscaledTime >= _editSyncAt) { _editSyncAt = -1; await SyncBoard(); }
+            else if (Time.unscaledTime >= _nextSyncAt) { _nextSyncAt = Time.unscaledTime + syncIntervalSeconds; await SyncBoard(); }
         }
 
         string ResolveServerUrl()
@@ -159,24 +169,23 @@ namespace TerrariumDaemon.Client
             _resources.verticalOverflow = VerticalWrapMode.Overflow;
             _status = Ui.Label(status, "연결 중…", 10, 52, 230, 40, 11, TextAnchor.UpperLeft);
             _status.horizontalOverflow = HorizontalWrapMode.Wrap;
-            Ui.MakeButton(status, "동기화", 10, 10, 70, 30, () => Run(SyncNow));
+            Ui.MakeButton(status, "동기화", 10, 10, 70, 30, () => Run(SyncBoard));
             Ui.MakeButton(status, "침공", 88, 10, 70, 30, () => Run(Raid));
             Ui.MakeButton(status, "우편함", 166, 10, 74, 30, () => Run(RefreshInbox));
 
             // 4) Inbox
             float inboxX = statusX + 258;
             var inbox = Ui.Panel(root, "Inbox", inboxX, 4, 380, RefH - 8, Ui.PanelBg).transform;
-            _inboxTitle = Ui.Label(inbox, "우편함", 10, RefH - 30, 300, 18, 12);
-            _inboxRoot = inbox;
+            _rewardsTab = Ui.MakeButton(inbox, "보상", 8, 122, 110, 26, () => SelectTab(true));
+            _defenseTab = Ui.MakeButton(inbox, "방어", 124, 122, 110, 26, () => SelectTab(false));
+            _claimAll = Ui.MakeButton(inbox, "모두 받기", 262, 122, 110, 26, () => Run(ClaimAll));
+            _inboxScroll = Ui.VerticalScroll(inbox, 8, 6, 364, 110);
+            RenderInbox();
 
             // 5) Quit (the overlay has no title bar or taskbar button)
-            Ui.MakeButton(root, "×", inboxX + 388, RefH - 30, 26, 26, Application.Quit);
-        }
-
-        void RenderMyBoard()
-        {
-            _myGrid.ShowBoard(_board);
-            SetResources(0, 0, BattleEngine.ComputePowerRating(_board));
+            var quit = Ui.MakeButton(root, "×", 0, 0, 26, 26, Application.Quit).image.rectTransform;
+            quit.anchorMin = quit.anchorMax = quit.pivot = new Vector2(1, 1);
+            quit.anchoredPosition = new Vector2(-8, -8);
         }
 
         void OnCellClicked(CellView cell, PointerEventData.InputButton button)
@@ -198,9 +207,11 @@ namespace TerrariumDaemon.Client
             else return;
 
             if (_board.units.Count == 0) _board.units.Add(UnitTemplates.Create(Roles.Producer, 1, cell.X, cell.Y)); // server needs ≥1 unit
+            _boardRevision++;
             SaveBoard();
             _myGrid.ShowBoard(_board);
-            SetStatus("배치 변경됨, 곧 동기화해요 (예상 전투력 " + BattleEngine.ComputePowerRating(_board) + ")");
+            SetResources(_biomass, _spores, BattleEngine.ComputePowerRating(_board));
+            SetStatus("배치 변경됨, 곧 동기화해요");
             _editSyncAt = Time.unscaledTime + syncAfterEditSeconds; // spec: sync on arrangement change
         }
 
@@ -212,10 +223,51 @@ namespace TerrariumDaemon.Client
             await action();
         }
 
+        async Task EnsureAuthenticated()
+        {
+            if (string.IsNullOrEmpty(_authToken))
+            {
+                GuestAuthResponse guest;
+                try { guest = await _api.RegisterGuest(_userId); }
+                catch (ApiException e) when (e.Status == 409 && e.Code == "USER_ALREADY_EXISTS")
+                {
+                    guest = await _api.RegisterGuest(null);
+                }
+                if (guest == null || !guest.ok || string.IsNullOrEmpty(guest.userId) || string.IsNullOrEmpty(guest.token))
+                    throw new ApiException(0, "INVALID_GUEST_RESPONSE");
+
+                _userId = guest.userId;
+                _authToken = guest.token;
+                PlayerPrefs.SetString(PrefUser, _userId);
+                PlayerPrefs.SetString(PrefToken, _authToken);
+                PlayerPrefs.SetString(PrefTokenServer, _serverBase);
+                PlayerPrefs.Save();
+            }
+            _api.SetAuthToken(_authToken);
+        }
+
         async Task Guard(string what, Func<Task> body)
         {
             _busy = true;
-            try { await body(); }
+            try
+            {
+                await EnsureAuthenticated();
+                try { await body(); }
+                catch (ApiException e) when (e.Status == 401 && e.Code == "UNAUTHORIZED")
+                {
+                    _authToken = null;
+                    _api.SetAuthToken(null);
+                    PlayerPrefs.DeleteKey(PrefToken);
+                    PlayerPrefs.Save();
+                    _inbox = null;
+                    RenderInbox();
+                    _biomass = _spores = 0;
+                    SetResources(_biomass, _spores, BattleEngine.ComputePowerRating(_board));
+                    await EnsureAuthenticated();
+                    // Never replay a raid or claim under a replacement guest identity.
+                    SetStatus("인증 만료로 게스트 재연결 완료 · " + _userId + " · 다시 시도해 주세요");
+                }
+            }
             catch (ApiException e) { SetStatus(what + " 실패: " + Explain(e)); }
             catch (Exception e) { SetStatus(what + " 실패: " + e.Message); Debug.LogException(e); }
             finally { _busy = false; }
@@ -229,6 +281,12 @@ namespace TerrariumDaemon.Client
                 case "SNAPSHOT_NOT_FOUND": return "먼저 동기화가 필요해요";
                 case "ALREADY_CLAIMED_OR_NOT_FOUND": return "이미 받은 보상이에요";
                 case "INVALID_BOARD": return "배치가 올바르지 않아요";
+                case "INSUFFICIENT_RESOURCES": return "자원이 부족해 배치를 적용할 수 없어요";
+                case "RAID_COOLDOWN": return e.RetryAfterSeconds > 0
+                    ? "침공 쿨다운 중이에요 (" + e.RetryAfterSeconds + "초 남음)" : "침공 쿨다운 중이에요";
+                case "RATE_LIMITED": return "요청이 너무 많아요. 잠시 후 다시 시도해 주세요";
+                case "UNAUTHORIZED": return "인증이 만료되어 재연결이 필요해요";
+                case "FORBIDDEN": return "접근 권한이 없어요";
                 default: return e.Status == 0 ? "서버에 연결할 수 없어요" : e.Code;
             }
         }
@@ -240,18 +298,30 @@ namespace TerrariumDaemon.Client
             _resources.text = "바이오매스 " + biomass.ToString("N0") + "\n포자 " + spores.ToString("N0") + "\n전투력 " + power;
         }
 
-        Task SyncNow() => Guard("동기화", async () =>
+        Task SyncBoard() => Guard("동기화", SyncNow);
+
+        async Task SyncNow()
         {
             var problems = BattleEngine.ValidateBoard(_board);
             if (problems.Count > 0) { SetStatus("배치 오류: " + problems[0]); return; }
+            int revision = _boardRevision;
             var r = await _api.Sync(_userId, _board);
-            SetResources(r.totals.biomass, r.totals.spores, r.powerRating);
+            _biomass = r.totals.biomass;
+            _spores = r.totals.spores;
+            // The next debounced sync will reconcile edits made while this request was in flight.
+            if (revision == _boardRevision && r.board != null && BattleEngine.ValidateBoard(r.board).Count == 0)
+            {
+                _board = r.board;
+                SaveBoard();
+                _myGrid.ShowBoard(_board);
+            }
+            SetResources(_biomass, _spores, revision == _boardRevision ? r.powerRating : BattleEngine.ComputePowerRating(_board));
             var y = r.offlineYield;
             SetStatus(y.elapsedSeconds > 60
                 ? "방치 정산: " + (y.elapsedSeconds / 60) + "분 동안 바이오매스 +" + y.biomassEarned + ", 포자 +" + y.sporesEarned +
                   (y.biomassUpkeep > 0 ? " (포식자 유지비 " + y.biomassUpkeep + ")" : "")
                 : "동기화 완료 · " + _userId);
-        });
+        }
 
         Task Raid() => Guard("침공", async () =>
         {
@@ -270,30 +340,41 @@ namespace TerrariumDaemon.Client
             RenderInbox();
         }
 
+        void SelectTab(bool rewards)
+        {
+            _showRewards = rewards;
+            RenderInbox();
+        }
+
         void RenderInbox()
         {
-            foreach (var row in _inboxRows) Destroy(row);
-            _inboxRows.Clear();
-            if (_inbox == null) return;
-            _inboxTitle.text = "우편함 · 보상 " + _inbox.unclaimedBattles.Count + " · 방어 기록 " + _inbox.defenseReports.Count;
-
-            var rows = new List<KeyValuePair<BattleReplay, bool>>();
-            foreach (var b in _inbox.unclaimedBattles) rows.Add(new KeyValuePair<BattleReplay, bool>(b, true));
-            foreach (var b in _inbox.defenseReports) rows.Add(new KeyValuePair<BattleReplay, bool>(b, false));
-
-            const int maxRows = 4;
-            for (int i = 0; i < rows.Count && i < maxRows; i++)
+            var content = _inboxScroll.content;
+            foreach (Transform child in content)
             {
-                var b = rows[i].Key;
-                bool mine = rows[i].Value;
-                float y = RefH - 62 - i * 30;
-                var row = Ui.Panel(_inboxRoot, "Row", 8, y, 364, 26, new Color(1, 1, 1, 0.05f));
-                row.raycastTarget = false;
-                _inboxRows.Add(row.gameObject);
+                child.gameObject.SetActive(false);
+                Destroy(child.gameObject);
+            }
+            _inboxScroll.StopMovement();
+            content.anchoredPosition = Vector2.zero;
+            int rewards = _inbox?.unclaimedBattles.Count ?? 0;
+            int defenses = _inbox?.defenseReports.Count ?? 0;
+            _rewardsTab.GetComponentInChildren<Text>().text = "보상 (" + rewards + ")";
+            _defenseTab.GetComponentInChildren<Text>().text = "방어 (" + defenses + ")";
+            var active = new Color(0.26f, 0.55f, 0.34f, 1f);
+            _rewardsTab.image.color = _showRewards ? active : Ui.ButtonBg;
+            _defenseTab.image.color = _showRewards ? Ui.ButtonBg : active;
+            _claimAll.gameObject.SetActive(_showRewards && rewards > 0);
+            if (_inbox == null) return;
+
+            bool mine = _showRewards;
+            foreach (var b in mine ? _inbox.unclaimedBattles : _inbox.defenseReports)
+            {
+                var row = Ui.Panel(content, "Row", 0, 0, 364, 26, new Color(1, 1, 1, 0.05f));
+                row.gameObject.AddComponent<LayoutElement>().preferredHeight = 26;
                 string text = mine
                     ? (b.winnerSide == Sides.Attacker ? "승리" : "패배") + " vs " + b.defenderId + " · +" + b.reward.biomass + "/" + b.reward.spores
                     : "방어 " + (b.winnerSide == Sides.Defender ? "성공" : "실패") + " vs " + b.attackerId;
-                Ui.Label(row.transform, text, 6, 0, 220, 26, 11);
+                Ui.Label(row.transform, text, 6, 0, 220, 26, 11).horizontalOverflow = HorizontalWrapMode.Wrap;
                 Ui.MakeButton(row.transform, "보기", 236, 2, 56, 22, () => PlayReplay(b, mine));
                 if (mine) Ui.MakeButton(row.transform, "받기", 298, 2, 60, 22, () => Run(() => Claim(b)));
             }
@@ -305,12 +386,47 @@ namespace TerrariumDaemon.Client
             _replay.Play(title, b.attackerBoard, b.defenderBoard, b.rngSeed, b.winnerSide);
         }
 
-        Task Claim(BattleReplay b) => Guard("보상 수령", async () =>
+        async Task ClaimReward(BattleReplay b)
         {
             var r = await _api.Claim(_userId, b.battleId);
-            SetResources(r.totals.biomass, r.totals.spores, BattleEngine.ComputePowerRating(_board));
+            _biomass = r.totals.biomass;
+            _spores = r.totals.spores;
+            SetResources(_biomass, _spores, BattleEngine.ComputePowerRating(_board));
             SetStatus("보상 수령: 바이오매스 +" + r.biomass + ", 포자 +" + r.spores);
+        }
+
+        Task Claim(BattleReplay b) => Guard("보상 수령", async () =>
+        {
+            await ClaimReward(b);
             await LoadInbox();
+        });
+
+        Task ClaimAll() => Guard("모두 받기", async () =>
+        {
+            var rewards = _inbox.unclaimedBattles;
+            int claimed = 0;
+            try
+            {
+                foreach (var battle in rewards)
+                {
+                    await ClaimReward(battle);
+                    claimed++;
+                }
+                SetStatus("보상 " + claimed + "건 수령 완료");
+            }
+            finally
+            {
+                // Keep confirmed claims out of the UI even if the refresh also fails.
+                rewards.RemoveRange(0, claimed);
+                try { await LoadInbox(); }
+                catch (ApiException e)
+                {
+                    RenderInbox();
+                    // Preserve the original claim error unless refresh requires re-authentication.
+                    if (e.Status == 401 || rewards.Count == 0) throw;
+                    Debug.LogWarning("Inbox refresh failed: " + e.Code);
+                }
+            }
         });
     }
 }
