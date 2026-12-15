@@ -54,6 +54,8 @@ function loadBoard(value) {
 let userId = read('userId');
 let token = read('authToken');
 let board = loadBoard(read('board'));
+let boardRevision = 0;
+let syncedRevision = -1;
 let snapshot = null;
 try {
   const cached = JSON.parse(read('snapshot'));
@@ -142,12 +144,14 @@ function scheduleSync() {
 }
 
 function change(next) {
+  if (busy) return;
   if (validateBoard(next).length) {
     status('최소 한 유닛을 남겨 주세요.');
     renderBoard();
     return;
   }
   board = next;
+  boardRevision++;
   save('board', JSON.stringify(board));
   renderBoard();
   status('배치 변경됨 · 2초 후 자동 동기화');
@@ -155,6 +159,7 @@ function change(next) {
 }
 
 function edit(i, action) {
+  if (busy) return;
   selected = i;
   const old = unitAt(i);
   let level = old?.level ?? 1;
@@ -227,6 +232,9 @@ function controls() {
   for (const button of document.querySelectorAll('#sync,#inbox,#all,.claim')) {
     button.disabled = busy || !navigator.onLine;
   }
+  for (const button of document.querySelectorAll('#board button,#reset')) {
+    button.disabled = busy;
+  }
   hud();
 }
 
@@ -242,6 +250,7 @@ async function run(action) {
     if (e.status === 401 && e.error === 'UNAUTHORIZED') {
       clearTimeout(editTimer);
       token = inbox = snapshot = null;
+      syncedRevision = -1;
       cooldown = 0;
       totals = STARTER_BUDGET;
       save('authToken', null);
@@ -265,12 +274,13 @@ async function run(action) {
 async function sync() {
   clearTimeout(editTimer);
   if (validateBoard(board).length) throw new Error('INVALID_BOARD');
-  const sent = board;
-  const result = await request('terrarium/sync', { board: sent });
+  const revision = boardRevision;
+  const result = await request('terrarium/sync', { board });
+  syncedRevision = revision;
   totals = result.totals;
   snapshot = { userId, board: result.board, syncedAt: result.syncedAt };
   persistSnapshot();
-  if (sent === board) {
+  if (revision === boardRevision) {
     board = result.board;
     save('board', JSON.stringify(board));
     const y = result.offlineYield;
@@ -286,7 +296,12 @@ async function loadInbox() {
 }
 
 async function raid() {
-  if (!snapshot || JSON.stringify(snapshot.board) !== JSON.stringify(board)) await sync();
+  const revision = boardRevision;
+  if (syncedRevision !== revision) await sync();
+  if (boardRevision !== revision) {
+    status('배치가 변경되어 침공을 취소했어요. 다시 시도해 주세요.');
+    return;
+  }
   const result = await request('battles/raid', {});
   status(`침공 ${result.outcome.winnerSide === 'ATTACKER' ? '성공' : '실패'} · 상대 전투력 ${result.defenderPower}`);
   rewards = true;
@@ -297,6 +312,7 @@ async function raid() {
 
 async function claim(battles) {
   let received = 0;
+  let stale = false;
   for (const { battleId } of battles) {
     try {
       const result = await request('inbox/claim', { battleId });
@@ -305,12 +321,15 @@ async function claim(battles) {
       received++;
     } catch (e) {
       if (e.status !== 409 || e.error !== 'ALREADY_CLAIMED_OR_NOT_FOUND') throw e;
+      stale = true;
     }
     inbox.unclaimedBattles = inbox.unclaimedBattles.filter(b => b.battleId !== battleId);
     renderInbox();
   }
-  status(received ? `보상 ${received}건 수령 완료` : '이미 받은 보상이에요.');
   await loadInbox();
+  // Sync also writes the board. Never submit pending edits just to refresh balances.
+  if (stale && syncedRevision === boardRevision) await sync();
+  status(received ? `보상 ${received}건 수령 완료` : '이미 받은 보상이에요.');
 }
 
 function renderInbox() {
