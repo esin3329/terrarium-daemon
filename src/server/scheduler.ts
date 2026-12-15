@@ -1,12 +1,12 @@
 import crypto from 'node:crypto';
 import { resolveAsyncBattle } from '../shared/battle.js';
-import type { TerrariumDb } from './db.js';
+import type { TerrariumStore } from './store.js';
 
 export const AUTO_RAID_INTERVAL_SEC = 6 * 60 * 60;
 const unixSeconds = () => Math.floor(Date.now() / 1000);
 
 interface SchedulerDeps {
-  db: TerrariumDb;
+  db: TerrariumStore;
   now?: () => number;
   newSeed?: () => number;
 }

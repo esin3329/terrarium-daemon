@@ -9,6 +9,10 @@
     "start": "node dist/server/index.js",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
+    "typecheck:cf": "tsc --noEmit -p tsconfig.cloudflare.json",
+    "cf:stage": "npm run build && node scripts/cf-stage-assets.mjs",
+    "cf:dry-run": "npm run cf:stage && npx --yes wrangler@4.173.1 deploy --dry-run --outdir .wrangler/dry-run",
+    "cf:deploy": "npm run build && node scripts/cf-stage-assets.mjs --require-public && npx --yes wrangler@4.173.1 deploy",
     "golden": "tsx scripts/export-golden.ts"
   },
   "dependencies": {
@@ -18,6 +22,7 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261214.1",
     "@types/better-sqlite3": "^7.6.11",
     "@types/node": "^22.9.0",
     "tsx": "^4.19.2",
