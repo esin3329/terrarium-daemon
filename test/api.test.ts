@@ -1,22 +1,46 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Database from 'better-sqlite3';
+import { hashToken } from '../src/server/auth.js';
+import { getBoardCost, getUnitStats, hydrateBoard, STARTER_BUDGET } from '../src/shared/units.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/server/app.js';
 import { TerrariumDb } from '../src/server/db.js';
-import { MAX_OFFLINE_SECONDS, calculateOfflineYield, resolveAsyncBattle } from '../src/shared/battle.js';
+import { MAX_OFFLINE_SECONDS, computePowerRating, calculateOfflineYield, resolveAsyncBattle } from '../src/shared/battle.js';
 import { boardA, boardB, boardHuge } from './fixtures.js';
 
 let db: TerrariumDb;
 let clock: number;
 let app: ReturnType<typeof createApp>;
 
-beforeEach(() => {
+const tokens = new Map<string, string>();
+const guest = '/api/v1/auth/guest';
+const sync = '/api/v1/terrarium/sync';
+const raidPath = '/api/v1/battles/raid';
+const claim = '/api/v1/inbox/claim';
+const auth = (id: string) => ({ authorization: 'Bearer ' + tokens.get(id) });
+const inboxFor = (id: string) => app.request('/api/v1/inbox/' + id, { headers: auth(id) });
+
+beforeEach(async () => {
   db = new TerrariumDb(':memory:');
   clock = 1_800_000_000;
-  app = createApp({ db, now: () => clock, newSeed: () => 424242 });
+  app = createApp({ db, now: () => clock, newSeed: () => 424242, raidCooldownSec: 30 });
+  tokens.clear();
+  for (const userId of ['alice', 'bob', 'titan', 'ghost']) {
+    const res = await post(guest, { userId });
+    expect(res.status).toBe(201);
+    tokens.set(userId, (await res.json()).token);
+  }
 });
 afterEach(() => db.close());
 
-const post = (path: string, body: unknown) =>
-  app.request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const post = (path: string, body: unknown, id = 'alice') =>
+  app.request(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(path === guest ? {} : auth(id)) },
+    body: JSON.stringify(body),
+  });
 
 describe('GET /health', () => {
   it('reports ok', async () => {
@@ -28,30 +52,30 @@ describe('GET /health', () => {
 
 describe('POST /api/v1/terrarium/sync', () => {
   it('creates a snapshot with zero offline yield on first sync', async () => {
-    const res = await post('/api/v1/terrarium/sync', { userId: 'alice', board: boardA });
+    const res = await post(sync, { userId: 'alice', board: boardA });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.offlineYield.elapsedSeconds).toBe(0);
-    expect(body.totals).toEqual({ biomass: 0, spores: 0 });
+    expect(body.totals).toEqual({ biomass: 15, spores: 6 });
     expect(body.powerRating).toBeGreaterThan(0);
   });
 
   it('settles offline production from server time only, capped at 24h', async () => {
-    await post('/api/v1/terrarium/sync', { userId: 'alice', board: boardA });
+    await post(sync, { userId: 'alice', board: boardA });
     clock += 3 * MAX_OFFLINE_SECONDS; // 3 days away
     // A client that lies about its time gains nothing: unknown fields are ignored by the schema.
-    const res = await post('/api/v1/terrarium/sync', { userId: 'alice', board: boardA, clientTime: 9e12 });
+    const res = await post(sync, { userId: 'alice', board: boardA, clientTime: 9e12 });
     const body = await res.json();
     const expected = calculateOfflineYield(boardA, 0, MAX_OFFLINE_SECONDS);
     expect(body.offlineYield).toEqual(expected);
-    expect(body.totals).toEqual({ biomass: expected.biomassEarned, spores: expected.sporesEarned });
+    expect(body.totals).toEqual({ biomass: 15 + expected.biomassEarned, spores: 6 + expected.sporesEarned });
   });
 
   it('rejects invalid boards and bad JSON', async () => {
     const dup = { ...boardA, units: [boardA.units[0], { ...boardA.units[1], x: 0, y: 0 }] };
-    expect((await post('/api/v1/terrarium/sync', { userId: 'alice', board: dup })).status).toBe(400);
-    expect((await post('/api/v1/terrarium/sync', { userId: 'a', board: boardA })).status).toBe(400);
-    const bad = await app.request('/api/v1/terrarium/sync', { method: 'POST', body: '{nope' });
+    expect((await post(sync, { userId: 'alice', board: dup })).status).toBe(400);
+    expect((await post(sync, { userId: 'a', board: boardA })).status).toBe(403);
+    const bad = await app.request('/api/v1/terrarium/sync', { method: 'POST', headers: auth('alice'), body: '{nope' });
     expect(bad.status).toBe(400);
     expect(await bad.json()).toEqual({ error: 'INVALID_JSON' });
   });
@@ -59,33 +83,35 @@ describe('POST /api/v1/terrarium/sync', () => {
 
 describe('raid → inbox → claim', () => {
   beforeEach(async () => {
-    await post('/api/v1/terrarium/sync', { userId: 'alice', board: boardA });
-    await post('/api/v1/terrarium/sync', { userId: 'bob', board: boardB });
-    await post('/api/v1/terrarium/sync', { userId: 'titan', board: boardHuge });
+    await post(sync, { userId: 'alice', board: boardA });
+    await post(sync, { userId: 'bob', board: boardB }, 'bob');
+    const titan = hydrateBoard(boardHuge);
+    db.db.prepare(`INSERT INTO terrarium_snapshots (user_id, biome_id, power_rating, board_json, last_synced_at)
+                   VALUES (?, ?, ?, ?, ?)`).run('titan', titan.biomeId, computePowerRating(titan), JSON.stringify(titan), clock);
   });
 
   it('only matches opponents within ±15% power_rating', async () => {
-    const res = await post('/api/v1/battles/raid', { userId: 'alice' });
+    const res = await post(raidPath, { userId: 'alice' });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.defenderId).toBe('bob');
     expect(Math.abs(body.defenderPower - body.attackerPower)).toBeLessThanOrEqual(body.attackerPower * 0.15 + 1);
 
-    const lonely = await post('/api/v1/battles/raid', { userId: 'titan' });
+    const lonely = await post(raidPath, { userId: 'titan' }, 'titan');
     expect(lonely.status).toBe(404);
     expect(await lonely.json()).toEqual({ error: 'NO_OPPONENT_IN_RANGE' });
   });
 
   it('returns 404 for unknown attacker', async () => {
-    expect((await post('/api/v1/battles/raid', { userId: 'ghost' })).status).toBe(404);
+    expect((await post(raidPath, { userId: 'ghost' }, 'ghost')).status).toBe(404);
   });
 
   it('stores only the seed + result, and the inbox replay reproduces the fight exactly', async () => {
-    const raid = await (await post('/api/v1/battles/raid', { userId: 'alice' })).json();
+    const raid = await (await post(raidPath, { userId: 'alice' })).json();
     // Bob rearranges afterwards; the replay must still use the boards from battle time.
-    await post('/api/v1/terrarium/sync', { userId: 'bob', board: { ...boardB, units: boardB.units.slice(0, 2) } });
+    await post(sync, { userId: 'bob', board: { ...boardB, units: boardB.units.slice(0, 2) } }, 'bob');
 
-    const inbox = await (await app.request('/api/v1/inbox/alice')).json();
+    const inbox = await (await inboxFor('alice')).json();
     expect(inbox.unclaimedBattles).toHaveLength(1);
     const replay = inbox.unclaimedBattles[0];
     expect(replay.rngSeed).toBe(424242);
@@ -93,42 +119,206 @@ describe('raid → inbox → claim', () => {
     expect(rerun).toEqual(raid.outcome);
     expect(rerun.winnerSide).toBe(replay.winnerSide);
 
-    const bobInbox = await (await app.request('/api/v1/inbox/bob')).json();
+    const bobInbox = await (await inboxFor('bob')).json();
     expect(bobInbox.defenseReports.map((r: { battleId: string }) => r.battleId)).toEqual([raid.battleId]);
   });
 
   it('never touches the defender’s real resources (Zero-Griefing)', async () => {
     const before = db.getSnapshot('bob')!;
-    await post('/api/v1/battles/raid', { userId: 'alice' });
+    await post(raidPath, { userId: 'alice' });
     const after = db.getSnapshot('bob')!;
     expect([after.biomass, after.spores, after.board_json]).toEqual([before.biomass, before.spores, before.board_json]);
   });
 
   it('claims a reward exactly once, even under concurrent requests', async () => {
-    const raid = await (await post('/api/v1/battles/raid', { userId: 'alice' })).json();
+    const raid = await (await post(raidPath, { userId: 'alice' })).json();
     const claims = await Promise.all(
-      Array.from({ length: 5 }, () => post('/api/v1/inbox/claim', { userId: 'alice', battleId: raid.battleId }))
+      Array.from({ length: 5 }, () => post(claim, { battleId: raid.battleId }))
     );
     const statuses = claims.map((r) => r.status).sort();
     expect(statuses).toEqual([200, 409, 409, 409, 409]);
 
     const snap = db.getSnapshot('alice')!;
-    expect(snap.biomass).toBe(raid.outcome.rewardBiomass);
-    expect(snap.spores).toBe(raid.outcome.rewardSpores);
+    expect(snap.biomass).toBe(15 + raid.outcome.rewardBiomass);
+    expect(snap.spores).toBe(6 + raid.outcome.rewardSpores);
 
-    const inbox = await (await app.request('/api/v1/inbox/alice')).json();
+    const inbox = await (await inboxFor('alice')).json();
     expect(inbox.unclaimedBattles).toHaveLength(0);
   });
 
   it('refuses to let someone else claim the attacker’s reward', async () => {
-    const raid = await (await post('/api/v1/battles/raid', { userId: 'alice' })).json();
-    const res = await post('/api/v1/inbox/claim', { userId: 'bob', battleId: raid.battleId });
+    const raid = await (await post(raidPath, { userId: 'alice' })).json();
+    const res = await post(claim, { userId: 'bob', battleId: raid.battleId }, 'bob');
     expect(res.status).toBe(409);
-    const ok = await post('/api/v1/inbox/claim', { userId: 'alice', battleId: raid.battleId });
+    const ok = await post(claim, { userId: 'alice', battleId: raid.battleId });
     expect(ok.status).toBe(200);
   });
 
-  it('validates claim parameters', async () => {
-    expect((await post('/api/v1/inbox/claim', { userId: 'alice', battleId: 'nope' })).status).toBe(400);
+  it('persists cooldown through sync and accepts another raid at the boundary', async () => {
+    expect((await post(raidPath, {})).status).toBe(200);
+    await post(sync, { board: boardA });
+    const second = await post(raidPath, {});
+    expect(second.status).toBe(429);
+    expect(second.headers.get('Retry-After')).toBe('30');
+    expect(await second.json()).toEqual({ error: 'RAID_COOLDOWN', retryAfterSeconds: 30 });
+    expect(db.getUnclaimedRewards('alice')).toHaveLength(1);
+    clock += 30;
+    expect((await post(raidPath, {})).status).toBe(200);
   });
+
+  it('rolls back cooldown if the battle insert fails', () => {
+    db.db.exec("CREATE TRIGGER fail BEFORE INSERT ON async_battles BEGIN SELECT RAISE(ABORT, 'failed insert'); END");
+    expect(() => db.executeRaid('alice', clock, 30, (a, b) => resolveAsyncBattle(a, b, 1))).toThrow('failed insert');
+    expect(db.getSnapshot('alice')!.last_raid_at).toBe(0);
+  });
+
+  it('validates claim parameters', async () => {
+    expect((await post(claim, { userId: 'alice', battleId: 'nope' })).status).toBe(400);
+  });
+});
+
+describe('guest authentication', () => {
+  it('generates identities for empty requests and stores only hashes', async () => {
+    for (const payload of [undefined, {}, { userId: '' }]) {
+      const res = await post(guest, payload);
+      expect(res.status).toBe(201);
+      const { userId, token } = await res.json();
+      expect(userId).toMatch(/^player-[0-9a-f]{10}$/);
+      expect(token).toMatch(/^[\w-]{43}$/);
+      expect(db.findUserIdByTokenHash(hashToken(token))).toBe(userId);
+      expect(db.findUserIdByTokenHash(token)).toBeUndefined();
+      const headers = { authorization: 'bEaReR   ' + token + ' ' };
+      expect((await app.request('/api/v1/inbox/' + userId, { headers })).status).toBe(200);
+    }
+  });
+
+  it('rejects duplicate and invalid guest IDs', async () => {
+    const duplicate = await post(guest, { userId: 'alice' });
+    expect(duplicate.status).toBe(409);
+    expect(await duplicate.json()).toEqual({ error: 'USER_ALREADY_EXISTS' });
+    for (const userId of ['ab', 'a'.repeat(65), null]) {
+      const res = await post(guest, { userId });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: 'INVALID_PAYLOAD' });
+    }
+  });
+
+  it('requires valid credentials before processing protected requests', async () => {
+    for (const authorization of ['', 'Bearer bogus', 'Basic ' + tokens.get('alice')]) {
+      const res = await app.request(sync, { method: 'POST', headers: { authorization } });
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: 'UNAUTHORIZED' });
+    }
+  });
+
+  it('refuses cross-user requests on every protected route', async () => {
+    const body = { userId: 'bob', board: boardB, battleId: crypto.randomUUID() };
+    for (const res of await Promise.all([
+      post(sync, body), post(raidPath, body), post(claim, body),
+      app.request('/api/v1/inbox/bob', { headers: auth('alice') }),
+    ])) {
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'FORBIDDEN' });
+    }
+    expect((await app.request('/api/v1/inbox/a', { headers: auth('alice') })).status).toBe(400);
+  });
+});
+
+describe('authoritative board and wallet', () => {
+  it('replaces spoofed or missing stats before rating and storing units', async () => {
+    const board = structuredClone(boardA);
+    Object.assign(board.units[0], { hp: 9999, atk: 4999 });
+    Object.assign(board.units[1], { hp: undefined, atk: undefined });
+    const res = await post(sync, { board });
+    const body = await res.json();
+    expect(body.powerRating).toBe(computePowerRating(hydrateBoard(boardA)));
+    for (const saved of [body.board, JSON.parse(db.getSnapshot('alice')!.board_json)]) {
+      board.units.forEach((unit, i) => expect(saved.units[i]).toEqual({ ...unit, ...getUnitStats(unit.role, unit.level) }));
+    }
+    board.units[0].level = 11;
+    expect((await post(sync, { board })).status).toBe(400);
+  });
+
+  it('rejects unaffordable deployment and upgrades without consuming accrued yield', async () => {
+    const first = await post(sync, { board: boardHuge });
+    expect(first.status).toBe(400);
+    expect(await first.json()).toEqual({
+      error: 'INSUFFICIENT_RESOURCES', required: getBoardCost(boardHuge), available: STARTER_BUDGET,
+    });
+    expect(db.getSnapshot('alice')).toBeUndefined();
+    await post(sync, { board: boardA });
+    const prev = db.getSnapshot('alice')!;
+    const board = structuredClone(boardA);
+    board.units[2].level++;
+    clock += 60;
+    const failed = await post(sync, { board });
+    expect(failed.status).toBe(400);
+    expect(await failed.json()).toEqual({
+      error: 'INSUFFICIENT_RESOURCES', required: { biomass: 60, spores: 10 },
+      available: { biomass: 15 + calculateOfflineYield(boardA, 0, 60).biomassEarned, spores: 8 },
+    });
+    expect(db.getSnapshot('alice')).toEqual(prev);
+    clock += 3600;
+    const earned = calculateOfflineYield(boardA, prev.last_synced_at, clock);
+    const upgraded = await post(sync, { board });
+    expect(upgraded.status).toBe(200);
+    expect(await upgraded.json()).toMatchObject({
+      offlineYield: earned, totals: { biomass: 15 + earned.biomassEarned - 60, spores: 6 + earned.sporesEarned - 10 },
+    });
+  });
+
+  it('conserves both resources through moves, downgrades and upgrades', async () => {
+    const board = structuredClone(boardA);
+    for (const [x, level] of [[0, 3], [4, 3], [4, 1], [4, 3]]) {
+      Object.assign(board.units[0], { x, level });
+      const { totals } = await (await post(sync, { board })).json();
+      const cost = getBoardCost(board);
+      expect({ biomass: totals.biomass + cost.biomass, spores: totals.spores + cost.spores }).toEqual(STARTER_BUDGET);
+    }
+  });
+});
+
+it('limits sliding windows independently by user and guest IP', async () => {
+  app = createApp({ db, now: () => clock, rateLimit: { windowSec: 10, maxRequests: 2 } });
+  const register = (ip: string) => app.request(guest, { method: 'POST', headers: { 'x-forwarded-for': ip } });
+  await inboxFor('alice');
+  await register('a, proxy');
+  clock += 4;
+  await inboxFor('alice');
+  await register('a');
+  for (const res of [await inboxFor('alice'), await register('a')]) {
+    expect(res.status).toBe(429);
+    expect(res.headers.get('Retry-After')).toBe('6');
+    expect(await res.json()).toEqual({ error: 'RATE_LIMITED', retryAfterSeconds: 6 });
+  }
+  expect((await inboxFor('bob')).status).toBe(200);
+  expect((await register('b')).status).toBe(201);
+  clock += 6;
+  expect((await inboxFor('alice')).status).toBe(200);
+  expect((await register('a')).status).toBe(201);
+  expect((await inboxFor('alice')).status).toBe(429);
+});
+
+it('migrates an existing snapshot once and preserves its data', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'terrarium-'));
+  const path = join(dir, 'legacy.sqlite');
+  try {
+    const legacy = new Database(path);
+    legacy.exec(`CREATE TABLE terrarium_snapshots (
+      user_id TEXT PRIMARY KEY, biome_id TEXT, power_rating INTEGER, biomass INTEGER,
+      spores INTEGER, board_json TEXT, last_synced_at INTEGER
+    );
+    INSERT INTO terrarium_snapshots VALUES ('alice', 'moss', 100, 42, 7, '{}', 1);`);
+    legacy.close();
+    for (let i = 0; i < 2; i++) {
+      const reopened = new TerrariumDb(path);
+      try {
+        expect(reopened.getSnapshot('alice')).toMatchObject({ biomass: 42, spores: 7, last_raid_at: 0 });
+      } finally {
+        reopened.close();
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });

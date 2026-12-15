@@ -1,6 +1,14 @@
 import crypto from 'node:crypto';
 import Database from 'better-sqlite3';
-import type { TerrariumBoard } from '../shared/types.js';
+import { calculateOfflineYield } from '../shared/battle.js';
+import { getBoardCost, hydrateBoard, STARTER_BUDGET } from '../shared/units.js';
+import type { AsyncBattleOutcome, ResourceCost, TerrariumBoard } from '../shared/types.js';
+
+export class InsufficientResourcesError extends Error {
+  constructor(readonly required: ResourceCost, readonly available: ResourceCost) {
+    super('Insufficient resources');
+  }
+}
 
 export interface SnapshotRow {
   user_id: string;
@@ -10,6 +18,7 @@ export interface SnapshotRow {
   spores: number;
   board_json: string;
   last_synced_at: number;
+  last_raid_at: number;
 }
 
 export interface BattleRow {
@@ -38,6 +47,12 @@ export class TerrariumDb {
     this.db.pragma('synchronous = NORMAL');
     this.db.pragma('busy_timeout = 5000');
     this.db.exec(`
+      CREATE TABLE IF NOT EXISTS users (
+        user_id TEXT PRIMARY KEY,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at INTEGER NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS terrarium_snapshots (
         user_id        TEXT PRIMARY KEY,
         biome_id       TEXT NOT NULL,
@@ -45,7 +60,8 @@ export class TerrariumDb {
         biomass        INTEGER NOT NULL DEFAULT 0,
         spores         INTEGER NOT NULL DEFAULT 0,
         board_json     TEXT NOT NULL,
-        last_synced_at INTEGER NOT NULL
+        last_synced_at INTEGER NOT NULL,
+        last_raid_at   INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_snapshots_power ON terrarium_snapshots(power_rating);
 
@@ -67,6 +83,24 @@ export class TerrariumDb {
       CREATE INDEX IF NOT EXISTS idx_battles_attacker ON async_battles(attacker_id, reward_claimed);
       CREATE INDEX IF NOT EXISTS idx_battles_defender ON async_battles(defender_id, created_at);
     `);
+    this.db.transaction(() => this.migrateSnapshots()).immediate();
+  }
+
+  private migrateSnapshots() {
+    const columns = this.db.pragma('table_info(terrarium_snapshots)') as { name: string }[];
+    if (!columns.some((column) => column.name === 'last_raid_at')) {
+      this.db.exec('ALTER TABLE terrarium_snapshots ADD COLUMN last_raid_at INTEGER NOT NULL DEFAULT 0');
+    }
+  }
+
+  createUser(userId: string, tokenHash: string, createdAt: number): boolean {
+    return this.db.prepare(
+      'INSERT INTO users (user_id, token_hash, created_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO NOTHING'
+    ).run(userId, tokenHash, createdAt).changes === 1;
+  }
+
+  findUserIdByTokenHash(tokenHash: string): string | undefined {
+    return this.db.prepare('SELECT user_id FROM users WHERE token_hash = ?').pluck().get(tokenHash) as string | undefined;
   }
 
   close() {
@@ -77,20 +111,23 @@ export class TerrariumDb {
     return this.db.prepare('SELECT * FROM terrarium_snapshots WHERE user_id = ?').get(userId) as SnapshotRow | undefined;
   }
 
-  /**
-   * Settles offline production and stores the new snapshot in one transaction.
-   * `settle` receives the previous row (if any) and returns the resources to add.
-   */
-  syncSnapshot(
-    userId: string,
-    board: TerrariumBoard,
-    powerRating: number,
-    nowSec: number,
-    settle: (prev: SnapshotRow | undefined) => { biomass: number; spores: number }
-  ): { prev: SnapshotRow | undefined; row: SnapshotRow } {
+  syncSnapshot(userId: string, board: TerrariumBoard, powerRating: number, nowSec: number) {
     const tx = this.db.transaction(() => {
       const prev = this.getSnapshot(userId);
-      const add = settle(prev);
+      const previousBoard: TerrariumBoard | undefined = prev && JSON.parse(prev.board_json);
+      const offlineYield = calculateOfflineYield(previousBoard ?? board, prev?.last_synced_at ?? nowSec, nowSec);
+      const available = {
+        biomass: (prev?.biomass ?? STARTER_BUDGET.biomass) + offlineYield.biomassEarned,
+        spores: (prev?.spores ?? STARTER_BUDGET.spores) + offlineYield.sporesEarned,
+      };
+      // Negative deltas refund the value of units removed or downgraded.
+      const before = previousBoard ? getBoardCost(previousBoard) : { biomass: 0, spores: 0 };
+      const after = getBoardCost(board);
+      const biomass = after.biomass - before.biomass;
+      const spores = after.spores - before.spores;
+      if (biomass > available.biomass || spores > available.spores) {
+        throw new InsufficientResourcesError({ biomass: Math.max(0, biomass), spores: Math.max(0, spores) }, available);
+      }
       this.db
         .prepare(
           `INSERT INTO terrarium_snapshots (user_id, biome_id, power_rating, biomass, spores, board_json, last_synced_at)
@@ -98,13 +135,13 @@ export class TerrariumDb {
            ON CONFLICT(user_id) DO UPDATE SET
              biome_id = excluded.biome_id,
              power_rating = excluded.power_rating,
-             biomass = terrarium_snapshots.biomass + excluded.biomass,
-             spores = terrarium_snapshots.spores + excluded.spores,
+             biomass = excluded.biomass,
+             spores = excluded.spores,
              board_json = excluded.board_json,
              last_synced_at = excluded.last_synced_at`
         )
-        .run(userId, board.biomeId, powerRating, add.biomass, add.spores, JSON.stringify(board), nowSec);
-      return { prev, row: this.getSnapshot(userId)! };
+        .run(userId, board.biomeId, powerRating, available.biomass - biomass, available.spores - spores, JSON.stringify(board), nowSec);
+      return { offlineYield, row: this.getSnapshot(userId)! };
     });
     return tx.immediate();
   }
@@ -124,7 +161,52 @@ export class TerrariumDb {
     return candidates[crypto.randomInt(candidates.length)];
   }
 
-  saveBattle(row: Omit<BattleRow, 'reward_claimed'>) {
+  executeRaid(
+    userId: string,
+    nowSec: number,
+    raidCooldownSec: number,
+    resolve: (attacker: TerrariumBoard, defender: TerrariumBoard) => AsyncBattleOutcome
+  ) {
+    return this.db.transaction(() => {
+      const attacker = this.getSnapshot(userId);
+      if (!attacker) return { status: 'missing' } as const;
+      const elapsed = nowSec - attacker.last_raid_at;
+      if (attacker.last_raid_at > 0 && elapsed < raidCooldownSec) {
+        return { status: 'cooldown', retryAfterSeconds: raidCooldownSec - elapsed } as const;
+      }
+      const defender = this.findOpponent(userId, attacker.power_rating);
+      if (!defender) return { status: 'no_opponent' } as const;
+
+      // Legacy snapshots may still contain client-provided combat stats.
+      const attackerBoard = hydrateBoard(JSON.parse(attacker.board_json));
+      const defenderBoard = hydrateBoard(JSON.parse(defender.board_json));
+      const outcome = resolve(attackerBoard, defenderBoard);
+      const battleId = crypto.randomUUID();
+      this.db.prepare('UPDATE terrarium_snapshots SET last_raid_at = ? WHERE user_id = ?').run(nowSec, userId);
+      this.saveBattle({
+        battle_id: battleId,
+        attacker_id: userId,
+        defender_id: defender.user_id,
+        rng_seed: outcome.rngSeed,
+        winner_side: outcome.winnerSide,
+        reward_biomass: outcome.rewardBiomass,
+        reward_spores: outcome.rewardSpores,
+        created_at: nowSec,
+        attacker_board_json: JSON.stringify(attackerBoard),
+        defender_board_json: JSON.stringify(defenderBoard),
+      });
+      return {
+        status: 'ok',
+        battleId,
+        defenderId: defender.user_id,
+        attackerPower: attacker.power_rating,
+        defenderPower: defender.power_rating,
+        outcome,
+      } as const;
+    }).immediate();
+  }
+
+  private saveBattle(row: Omit<BattleRow, 'reward_claimed'>) {
     this.db
       .prepare(
         `INSERT INTO async_battles
