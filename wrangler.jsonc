@@ -1,0 +1,18 @@
+{
+  "name": "terrarium-daemon",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "assets": {
+    "directory": "./.wrangler-assets",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/health"]
+  },
+  "vars": { "RAID_COOLDOWN_SEC": "60" },
+  "durable_objects": {
+    "bindings": [{ "name": "TERRARIUM", "class_name": "TerrariumDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TerrariumDO"] }],
+  "triggers": { "crons": ["0 * * * *"] }
+}

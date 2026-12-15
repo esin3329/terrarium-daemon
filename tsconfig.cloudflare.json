@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types", "node"],
+    "noEmit": true
+  },
+  "include": [
+    "cloudflare/**/*",
+    "src/server/app.ts",
+    "src/server/auth.ts",
+    "src/server/scheduler.ts",
+    "src/server/store.ts",
+    "src/shared/**/*"
+  ]
+}

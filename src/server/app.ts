@@ -1,14 +1,16 @@
+import { readFile, realpath, stat } from 'node:fs/promises';
+import path from 'node:path';
 import crypto from 'node:crypto';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
-import { computePowerRating, resolveAsyncBattle, validateBoard } from '../shared/battle.js';
+import { ENGINE_VERSION, computePowerRating, resolveAsyncBattle, validateBoard } from '../shared/battle.js';
 import type { TerrariumBoard } from '../shared/types.js';
 import { hydrateBoard, MAX_UNIT_LEVEL, MIN_UNIT_LEVEL } from '../shared/units.js';
 import { extractBearerToken, generateGuestUserId, generateToken, hashToken } from './auth.js';
-import { InsufficientResourcesError, type BattleRow, type TerrariumDb } from './db.js';
+import { InsufficientResourcesError, type BattleRow, type TerrariumStore } from './store.js';
 
 const UnitSchema = z.object({
   id: z.string().min(1).max(32),
@@ -35,7 +37,9 @@ const ClaimSchema = z.object({ battleId: z.string().uuid() });
 const DEFENSE_REPORT_WINDOW_SEC = 24 * 60 * 60;
 
 export interface AppDeps {
-  db: TerrariumDb;
+  db: TerrariumStore;
+  staticDir?: string;
+  sharedDir?: string;
   corsOrigin?: string | string[];
   /** Server clock in Unix seconds. Injected so tests can move time; clients never supply it. */
   now?: () => number;
@@ -73,7 +77,8 @@ async function readJson<T>(
 
 function clientIp(c: Context, trustProxy: boolean): string {
   if (trustProxy) {
-    const forwarded = c.req.header('x-forwarded-for')?.split(',', 1)[0].trim() || c.req.header('x-real-ip')?.trim();
+    const forwarded = c.req.header('cf-connecting-ip')?.trim() ||
+      c.req.header('x-forwarded-for')?.split(',', 1)[0].trim() || c.req.header('x-real-ip')?.trim();
     if (forwarded) return forwarded;
   }
   try {
@@ -121,7 +126,7 @@ function toReplay(b: BattleRow) {
 }
 
 export function createApp({
-  db,
+  db, staticDir, sharedDir,
   corsOrigin = process.env.CORS_ORIGIN,
   now = () => Math.floor(Date.now() / 1000),
   newSeed,
@@ -158,8 +163,8 @@ export function createApp({
   });
 
   app.get('/health', (c) => {
-    db.db.prepare('SELECT 1').get();
-    return c.json({ ok: true, service: 'terrarium-daemon-server', time: now() });
+    db.ping();
+    return c.json({ ok: true, service: 'terrarium-daemon-server', engineVersion: ENGINE_VERSION, db: db.driver, time: now() });
   });
 
   app.use('/api/v1/*', async (c, next) => {
@@ -246,5 +251,51 @@ export function createApp({
     return c.json({ ok: true, ...result });
   });
 
+  if (staticDir) {
+    // Hono dispatches HEAD through GET and removes the response body.
+    app.get('*', async (c) => {
+      let pathname: string;
+      try {
+        pathname = decodeURIComponent(c.req.path);
+      } catch {
+        return c.notFound();
+      }
+      if (/^\/(api(?:\/|$)|health$)/.test(pathname) || /[\\:\0]/.test(pathname) ||
+          pathname.split('/').some((segment) => segment === '.' || segment === '..')) return c.notFound();
+
+      const shared = sharedDir && pathname.startsWith('/shared/');
+      const root = path.resolve(shared ? sharedDir : staticDir);
+      const name = shared ? pathname.slice('/shared/'.length) : pathname === '/' ? 'index.html' : pathname.slice(1);
+      const file = path.resolve(root, name);
+      if (!inside(root, file)) return c.notFound();
+      try {
+        const [base, target] = await Promise.all([realpath(root), realpath(file)]);
+        if (!inside(base, target) || !(await stat(target)).isFile()) return c.notFound();
+        const ext = path.extname(file).toLowerCase();
+        const headers = new Headers({ 'Content-Type': mime[ext] ?? 'application/octet-stream' });
+        if (ext === '.html' || path.basename(file) === 'sw.js') headers.set('Cache-Control', 'no-cache');
+        return new Response(c.req.method === 'HEAD' ? null : new Uint8Array(await readFile(target)), { headers });
+      } catch {
+        return c.notFound();
+      }
+    });
+  }
+
   return app;
 }
+
+function inside(root: string, file: string) {
+  const relative = path.relative(root, file);
+  return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+}
+
+const mime: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+};

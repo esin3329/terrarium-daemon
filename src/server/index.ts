@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { TerrariumDb } from './db.js';
@@ -6,7 +8,12 @@ import { startBackgroundJobs } from './scheduler.js';
 const db = new TerrariumDb();
 if (process.env.SEED_BOTS !== 'false') db.seedBotSnapshots(Math.floor(Date.now() / 1000));
 const jobs = startBackgroundJobs({ db, pollMs: Number(process.env.AUTO_RAID_POLL_MS || 60_000) });
-const app = createApp({ db });
+const root = resolve(import.meta.dirname, '../..');
+const publicDir = resolve(root, 'public');
+const shared = resolve(root, 'dist/shared');
+const staticDir = existsSync(resolve(publicDir, 'index.html')) ? publicDir : undefined;
+const sharedDir = existsSync(shared) ? shared : undefined;
+const app = createApp({ db, staticDir, sharedDir });
 const port = Number(process.env.PORT || 3001);
 
 const server = serve({ fetch: app.fetch, port }, () => {
