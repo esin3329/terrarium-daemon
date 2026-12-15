@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { Hono, type Context } from 'hono';
+import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { computePowerRating, resolveAsyncBattle, validateBoard } from '../shared/battle.js';
@@ -35,6 +36,7 @@ const DEFENSE_REPORT_WINDOW_SEC = 24 * 60 * 60;
 
 export interface AppDeps {
   db: TerrariumDb;
+  corsOrigin?: string | string[];
   /** Server clock in Unix seconds. Injected so tests can move time; clients never supply it. */
   now?: () => number;
   /** Seed source; injectable for tests. */
@@ -120,6 +122,7 @@ function toReplay(b: BattleRow) {
 
 export function createApp({
   db,
+  corsOrigin = process.env.CORS_ORIGIN,
   now = () => Math.floor(Date.now() / 1000),
   newSeed,
   raidCooldownSec = Number(process.env.RAID_COOLDOWN_SEC ?? 300),
@@ -130,6 +133,17 @@ export function createApp({
   const seed = newSeed ?? (() => crypto.randomInt(1, 2_147_483_647));
   const app = new Hono<{ Variables: { userId: string } }>();
   const limit = rateLimit && slidingWindow(rateLimit);
+  const origins = (typeof corsOrigin === 'string' ? corsOrigin.split(',') : corsOrigin ?? [])
+    .map((value) => value.trim()).filter(Boolean);
+  if (origins.length) {
+    const middleware = cors({
+      origin: origins.includes('*') ? '*' : origins,
+      allowHeaders: ['Authorization', 'Content-Type'],
+      allowMethods: ['GET', 'POST', 'OPTIONS'],
+    });
+    app.use('/api/*', middleware);
+    app.use('/health', middleware);
+  }
 
   app.onError((err, c) => {
     if (err instanceof InsufficientResourcesError) {

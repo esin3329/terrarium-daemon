@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import Database from 'better-sqlite3';
-import { calculateOfflineYield } from '../shared/battle.js';
-import { getBoardCost, hydrateBoard, STARTER_BUDGET } from '../shared/units.js';
+import { calculateOfflineYield, computePowerRating } from '../shared/battle.js';
+import { createStarterBoard, createUnit, getBoardCost, hydrateBoard, STARTER_BUDGET } from '../shared/units.js';
 import type { AsyncBattleOutcome, ResourceCost, TerrariumBoard } from '../shared/types.js';
 
 export class InsufficientResourcesError extends Error {
@@ -19,6 +19,8 @@ export interface SnapshotRow {
   board_json: string;
   last_synced_at: number;
   last_raid_at: number;
+  last_auto_raid_at: number;
+  is_bot: number;
 }
 
 export interface BattleRow {
@@ -36,7 +38,9 @@ export interface BattleRow {
 }
 
 export const MATCH_RANGE = 0.15; // ±15% power_rating
+export const MATCH_FALLBACK_RANGE = 0.30;
 const MATCH_CANDIDATES = 10;
+type ResolveBattle = (attacker: TerrariumBoard, defender: TerrariumBoard) => AsyncBattleOutcome;
 
 export class TerrariumDb {
   readonly db: Database.Database;
@@ -61,7 +65,9 @@ export class TerrariumDb {
         spores         INTEGER NOT NULL DEFAULT 0,
         board_json     TEXT NOT NULL,
         last_synced_at INTEGER NOT NULL,
-        last_raid_at   INTEGER NOT NULL DEFAULT 0
+        last_raid_at   INTEGER NOT NULL DEFAULT 0,
+        last_auto_raid_at INTEGER NOT NULL DEFAULT 0,
+        is_bot         INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_snapshots_power ON terrarium_snapshots(power_rating);
 
@@ -88,15 +94,20 @@ export class TerrariumDb {
 
   private migrateSnapshots() {
     const columns = this.db.pragma('table_info(terrarium_snapshots)') as { name: string }[];
-    if (!columns.some((column) => column.name === 'last_raid_at')) {
-      this.db.exec('ALTER TABLE terrarium_snapshots ADD COLUMN last_raid_at INTEGER NOT NULL DEFAULT 0');
+    for (const name of ['last_raid_at', 'last_auto_raid_at', 'is_bot']) {
+      if (!columns.some((column) => column.name === name)) {
+        this.db.exec(`ALTER TABLE terrarium_snapshots ADD COLUMN ${name} INTEGER NOT NULL DEFAULT 0`);
+      }
     }
   }
 
   createUser(userId: string, tokenHash: string, createdAt: number): boolean {
+    // Guest IDs are user-selectable. Never issue credentials for a seeded NPC.
     return this.db.prepare(
-      'INSERT INTO users (user_id, token_hash, created_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO NOTHING'
-    ).run(userId, tokenHash, createdAt).changes === 1;
+      `INSERT INTO users (user_id, token_hash, created_at)
+       SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM terrarium_snapshots WHERE user_id = ? AND is_bot = 1)
+       ON CONFLICT(user_id) DO NOTHING`
+    ).run(userId, tokenHash, createdAt, userId).changes === 1;
   }
 
   findUserIdByTokenHash(tokenHash: string): string | undefined {
@@ -146,26 +157,81 @@ export class TerrariumDb {
     return tx.immediate();
   }
 
-  /** Picks a random opponent among the closest snapshots within ±15% power_rating. */
+  seedBotSnapshots(nowSec: number): number {
+    const insert = this.db.prepare(`
+      INSERT OR IGNORE INTO terrarium_snapshots
+        (user_id, biome_id, power_rating, board_json, last_synced_at, is_bot)
+      SELECT ?, ?, ?, ?, ?, 1 WHERE NOT EXISTS (SELECT 1 FROM users WHERE user_id = ?)
+    `);
+    const roles = ['GUARDIAN', 'PREDATOR', 'PRODUCER'] as const;
+    const formation = (level: number, count: number): TerrariumBoard => ({
+      biomeId: 'moss-cave',
+      units: Array.from({ length: count }, (_, j) =>
+        createUnit(roles[j % roles.length], level, j % 6, Math.floor(j / 6))),
+    });
+    const tiers = [
+      formation(1, 3), createStarterBoard(), formation(3, 7),
+      formation(5, 10), formation(7, 15), formation(10, 24),
+    ];
+    return this.db.transaction(() => {
+      let inserted = 0;
+      for (const [i, tier] of tiers.entries()) {
+        const id = `bot-tier-${i + 1}`;
+        const board = hydrateBoard(tier);
+        inserted += insert.run(id, board.biomeId, computePowerRating(board), JSON.stringify(board), nowSec, id).changes;
+      }
+      return inserted;
+    }).immediate();
+  }
+
   findOpponent(attackerId: string, powerRating: number): SnapshotRow | undefined {
-    const minP = Math.floor(powerRating * (1 - MATCH_RANGE));
-    const maxP = Math.ceil(powerRating * (1 + MATCH_RANGE));
-    const candidates = this.db
-      .prepare(
-        `SELECT * FROM terrarium_snapshots
+    const query = this.db.prepare(
+      `SELECT * FROM terrarium_snapshots
          WHERE user_id != ? AND power_rating BETWEEN ? AND ?
          ORDER BY ABS(power_rating - ?) ASC LIMIT ?`
-      )
-      .all(attackerId, minP, maxP, powerRating, MATCH_CANDIDATES) as SnapshotRow[];
-    if (candidates.length === 0) return undefined;
-    return candidates[crypto.randomInt(candidates.length)];
+    );
+    for (const range of [MATCH_RANGE, MATCH_FALLBACK_RANGE]) {
+      const delta = Math.floor(powerRating * range);
+      const candidates = query.all(attackerId, powerRating - delta, powerRating + delta,
+        powerRating, MATCH_CANDIDATES) as SnapshotRow[];
+      if (candidates.length) return candidates[crypto.randomInt(candidates.length)];
+    }
+    return undefined;
+  }
+
+  getAutoRaidEligibleUserIds(nowSec: number, intervalSec: number, limit = 100): string[] {
+    // Rotate the batch so unmatched players cannot permanently block later users.
+    return this.db.prepare(`
+      SELECT user_id FROM terrarium_snapshots WHERE is_bot = 0
+        AND ? - (CASE WHEN last_auto_raid_at > 0 THEN last_auto_raid_at ELSE last_synced_at END) >= ?
+      ORDER BY random() LIMIT ?
+    `).pluck().all(nowSec, intervalSec, limit) as string[];
+  }
+
+  executeAutoRaid(userId: string, nowSec: number, intervalSec: number, resolve: ResolveBattle) {
+    return this.db.transaction(() => {
+      const attacker = this.getSnapshot(userId);
+      if (!attacker || attacker.is_bot !== 0) return { status: 'ineligible' } as const;
+      const previous = attacker.last_auto_raid_at > 0 ? attacker.last_auto_raid_at : attacker.last_synced_at;
+      if (nowSec - previous < intervalSec) return { status: 'ineligible' } as const;
+      return this.recordRaid(attacker, nowSec, 'last_auto_raid_at', resolve);
+    }).immediate();
+  }
+
+  pruneOldBattles(nowSec: number, {
+    claimedTtlSec = 7 * 24 * 60 * 60, unclaimedTtlSec = 30 * 24 * 60 * 60,
+  }: { claimedTtlSec?: number; unclaimedTtlSec?: number } = {}): number {
+    return this.db.prepare(`
+      DELETE FROM async_battles WHERE (reward_claimed = 1 AND created_at < ?)
+        OR (reward_claimed = 0 AND created_at < ?)
+    `).run(nowSec - claimedTtlSec, nowSec - unclaimedTtlSec).changes;
   }
 
   executeRaid(
     userId: string,
     nowSec: number,
     raidCooldownSec: number,
-    resolve: (attacker: TerrariumBoard, defender: TerrariumBoard) => AsyncBattleOutcome
+    resolve: ResolveBattle
   ) {
     return this.db.transaction(() => {
       const attacker = this.getSnapshot(userId);
@@ -174,36 +240,43 @@ export class TerrariumDb {
       if (attacker.last_raid_at > 0 && elapsed < raidCooldownSec) {
         return { status: 'cooldown', retryAfterSeconds: raidCooldownSec - elapsed } as const;
       }
-      const defender = this.findOpponent(userId, attacker.power_rating);
-      if (!defender) return { status: 'no_opponent' } as const;
-
-      // Legacy snapshots may still contain client-provided combat stats.
-      const attackerBoard = hydrateBoard(JSON.parse(attacker.board_json));
-      const defenderBoard = hydrateBoard(JSON.parse(defender.board_json));
-      const outcome = resolve(attackerBoard, defenderBoard);
-      const battleId = crypto.randomUUID();
-      this.db.prepare('UPDATE terrarium_snapshots SET last_raid_at = ? WHERE user_id = ?').run(nowSec, userId);
-      this.saveBattle({
-        battle_id: battleId,
-        attacker_id: userId,
-        defender_id: defender.user_id,
-        rng_seed: outcome.rngSeed,
-        winner_side: outcome.winnerSide,
-        reward_biomass: outcome.rewardBiomass,
-        reward_spores: outcome.rewardSpores,
-        created_at: nowSec,
-        attacker_board_json: JSON.stringify(attackerBoard),
-        defender_board_json: JSON.stringify(defenderBoard),
-      });
-      return {
-        status: 'ok',
-        battleId,
-        defenderId: defender.user_id,
-        attackerPower: attacker.power_rating,
-        defenderPower: defender.power_rating,
-        outcome,
-      } as const;
+      return this.recordRaid(attacker, nowSec, 'last_raid_at', resolve);
     }).immediate();
+  }
+
+  private recordRaid(
+    attacker: SnapshotRow, nowSec: number, timestamp: 'last_raid_at' | 'last_auto_raid_at', resolve: ResolveBattle
+  ) {
+    const userId = attacker.user_id;
+    const defender = this.findOpponent(userId, attacker.power_rating);
+    if (!defender) return { status: 'no_opponent' } as const;
+
+    // Legacy snapshots may still contain client-provided combat stats.
+    const attackerBoard = hydrateBoard(JSON.parse(attacker.board_json));
+    const defenderBoard = hydrateBoard(JSON.parse(defender.board_json));
+    const outcome = resolve(attackerBoard, defenderBoard);
+    const battleId = crypto.randomUUID();
+    this.db.prepare(`UPDATE terrarium_snapshots SET ${timestamp} = ? WHERE user_id = ?`).run(nowSec, userId);
+    this.saveBattle({
+      battle_id: battleId,
+      attacker_id: userId,
+      defender_id: defender.user_id,
+      rng_seed: outcome.rngSeed,
+      winner_side: outcome.winnerSide,
+      reward_biomass: outcome.rewardBiomass,
+      reward_spores: outcome.rewardSpores,
+      created_at: nowSec,
+      attacker_board_json: JSON.stringify(attackerBoard),
+      defender_board_json: JSON.stringify(defenderBoard),
+    });
+    return {
+      status: 'ok',
+      battleId,
+      defenderId: defender.user_id,
+      attackerPower: attacker.power_rating,
+      defenderPower: defender.power_rating,
+      outcome,
+    } as const;
   }
 
   private saveBattle(row: Omit<BattleRow, 'reward_claimed'>) {

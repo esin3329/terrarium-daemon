@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { hashToken } from '../src/server/auth.js';
-import { getBoardCost, getUnitStats, hydrateBoard, STARTER_BUDGET } from '../src/shared/units.js';
+import { createStarterBoard, getBoardCost, getUnitStats, hydrateBoard, STARTER_BUDGET } from '../src/shared/units.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/server/app.js';
 import { TerrariumDb } from '../src/server/db.js';
@@ -50,6 +50,43 @@ describe('GET /health', () => {
   });
 });
 
+describe('optional CORS', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const headers = { Origin: 'https://play.example' };
+
+  it('leaves headers alone by default and accepts comma-separated configured origins', async () => {
+    vi.stubEnv('CORS_ORIGIN', undefined);
+    const header = 'Access-Control-Allow-Origin';
+    expect((await createApp({ db }).request('/health', { headers })).headers.has(header)).toBe(false);
+    vi.stubEnv('CORS_ORIGIN', 'https://other.example, https://play.example');
+    const allowed = createApp({ db });
+    expect((await allowed.request('/health', { headers })).headers.get(header)).toBe(headers.Origin);
+    const denied = await allowed.request('/health', { headers: { Origin: 'https://unknown.example' } });
+    expect(denied.headers.has(header)).toBe(false);
+    const wildcard = createApp({ db, corsOrigin: '*' });
+    expect((await wildcard.request('/health', { headers })).headers.get(header)).toBe('*');
+  });
+
+  it('handles API preflight before authentication', async () => {
+    const res = await createApp({ db, corsOrigin: [headers.Origin] }).request(raidPath, { method: 'OPTIONS', headers });
+    expect(res.status).toBe(204);
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(headers.Origin);
+    expect(res.headers.get('Access-Control-Allow-Headers')).toContain('Authorization');
+    expect(res.headers.get('Access-Control-Allow-Methods')).toContain('POST');
+  });
+});
+
+it('widens matchmaking for a 23% gap only when no close opponent exists', async () => {
+  await post(sync, { board: boardA });
+  await post(sync, { board: createStarterBoard() }, 'bob');
+  const fallback = await (await post(raidPath, {})).json();
+  expect(fallback.defenderId).toBe('bob');
+  expect(fallback.defenderPower / fallback.attackerPower).toBeCloseTo(1.23, 2);
+  await post(sync, { board: boardB }, 'ghost');
+  clock += 30;
+  expect((await (await post(raidPath, {})).json()).defenderId).toBe('ghost');
+});
+
 describe('POST /api/v1/terrarium/sync', () => {
   it('creates a snapshot with zero offline yield on first sync', async () => {
     const res = await post(sync, { userId: 'alice', board: boardA });
@@ -90,7 +127,7 @@ describe('raid → inbox → claim', () => {
                    VALUES (?, ?, ?, ?, ?)`).run('titan', titan.biomeId, computePowerRating(titan), JSON.stringify(titan), clock);
   });
 
-  it('only matches opponents within ±15% power_rating', async () => {
+  it('matches nearby opponents and rejects a titan outside both ranges', async () => {
     const res = await post(raidPath, { userId: 'alice' });
     expect(res.status).toBe(200);
     const body = await res.json();
