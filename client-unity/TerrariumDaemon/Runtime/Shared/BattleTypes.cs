@@ -22,6 +22,12 @@ namespace TerrariumDaemon.Shared
     // server's camelCase JSON without extra attributes.
 
     [Serializable]
+    public class UnitStats { public int hp; public int atk; }
+
+    [Serializable]
+    public class ResourceCost { public int biomass; public int spores; }
+
+    [Serializable]
     public class TerrariumUnit
     {
         public string id;

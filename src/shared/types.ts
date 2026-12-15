@@ -1,12 +1,20 @@
 export type CreatureRole = 'PRODUCER' | 'PREDATOR' | 'GUARDIAN';
 export type BattleSide = 'ATTACKER' | 'DEFENDER';
 
-export interface TerrariumUnit {
+export interface UnitStats {
+  hp: number;
+  atk: number;
+}
+
+export interface ResourceCost {
+  biomass: number;
+  spores: number;
+}
+
+export interface TerrariumUnit extends UnitStats {
   id: string;
   role: CreatureRole;
   level: number;
-  hp: number;
-  atk: number;
   /** Column 0..5. Column 0 is the front line that faces the enemy. */
   x: number;
   /** Row 0..3. */

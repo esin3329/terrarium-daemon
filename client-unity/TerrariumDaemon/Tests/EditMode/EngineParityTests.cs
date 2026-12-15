@@ -17,7 +17,8 @@ namespace TerrariumDaemon.Tests
         [Serializable] class BattleCase { public TerrariumBoard attacker; public TerrariumBoard defender; public int seed; public AsyncBattleOutcome expected; }
         [Serializable] class YieldCase { public TerrariumBoard board; public long lastSyncedAt; public long now; public OfflineYield expected; }
         [Serializable] class PowerCase { public TerrariumBoard board; public int expected; }
-        [Serializable] class Golden { public int engineVersion; public List<BattleCase> battles; public List<YieldCase> yields; public List<PowerCase> powers; }
+        [Serializable] class UnitRuleCase { public string role; public int level, hp, atk, biomass, spores; }
+        [Serializable] class Golden { public int engineVersion; public List<BattleCase> battles; public List<YieldCase> yields; public List<PowerCase> powers; public List<UnitRuleCase> unitRules; }
 
         static Golden _golden;
 
@@ -33,6 +34,31 @@ namespace TerrariumDaemon.Tests
 
         [Test]
         public void EngineVersionMatchesGolden() => Assert.AreEqual(BattleEngine.EngineVersion, Load().engineVersion);
+
+        [Test]
+        public void UnitRulesMatchServer()
+        {
+            var cases = Load().unitRules;
+            Assert.AreEqual(30, cases.Count);
+            foreach (var c in cases)
+            {
+                var stats = UnitRules.GetUnitStats(c.role, c.level);
+                var cost = UnitRules.GetUnitTotalCost(c.role, c.level);
+                var label = c.role + " level " + c.level;
+                Assert.AreEqual(c.hp, stats.hp, label);
+                Assert.AreEqual(c.atk, stats.atk, label);
+                Assert.AreEqual(c.biomass, cost.biomass, label);
+                Assert.AreEqual(c.spores, cost.spores, label);
+            }
+        }
+
+        [Test]
+        public void StarterBoardFitsBudget()
+        {
+            var cost = UnitRules.GetBoardCost(UnitRules.CreateStarterBoard());
+            Assert.LessOrEqual(cost.biomass, UnitRules.StarterBudgetBiomass);
+            Assert.LessOrEqual(cost.spores, UnitRules.StarterBudgetSpores);
+        }
 
         [Test]
         public void BattlesMatchServerExactly()

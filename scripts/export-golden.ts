@@ -3,7 +3,10 @@
  * implementations (the Unity C# client) can prove they produce byte-identical results.
  *   npx tsx scripts/export-golden.ts > golden.json
  */
+import fs from 'node:fs';
+import { getUnitStats, getUnitTotalCost, MAX_UNIT_LEVEL, MIN_UNIT_LEVEL } from '../src/shared/units.js';
 import {
+  ENGINE_VERSION,
   GRID_COLS,
   GRID_ROWS,
   calculateOfflineYield,
@@ -28,7 +31,7 @@ function randomBoard(rng: () => number, tag: string, opts: { noGuardians?: boole
     units: cells.slice(0, count).map((cell, i) => ({
       id: `${tag}${i}`,
       role: roles[Math.floor(rng() * roles.length)],
-      level: 1 + Math.floor(rng() * 12),
+      level: MIN_UNIT_LEVEL + Math.floor(rng() * (MAX_UNIT_LEVEL - MIN_UNIT_LEVEL + 1)),
       hp: 20 + Math.floor(rng() * 300),
       atk: Math.floor(rng() * 60),
       x: cell % GRID_COLS,
@@ -60,4 +63,19 @@ for (let i = 0; i < 100; i++) {
   powers.push({ board, expected: computePowerRating(board) });
 }
 
-process.stdout.write(JSON.stringify({ engineVersion: 1, battles, yields, powers }));
+const unitRules = [];
+for (const role of ROLES) {
+  for (let level = MIN_UNIT_LEVEL; level <= MAX_UNIT_LEVEL; level++) {
+    unitRules.push({ role, level, ...getUnitStats(role, level), ...getUnitTotalCost(role, level) });
+  }
+}
+
+const payload = JSON.stringify({ engineVersion: ENGINE_VERSION, battles, yields, powers, unitRules });
+const outIndex = process.argv.indexOf('--out');
+if (outIndex === -1) {
+  process.stdout.write(payload);
+} else {
+  const outPath = process.argv[outIndex + 1];
+  if (!outPath) throw new Error('--out requires a file path');
+  fs.writeFileSync(outPath, payload, 'utf8');
+}
