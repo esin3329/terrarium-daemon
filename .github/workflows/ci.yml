@@ -35,6 +35,7 @@ jobs:
           dotnet-version: '8.0.x'
       - run: npm ci
       - name: Export TypeScript golden data
+        id: golden
         run: npx tsx scripts/export-golden.ts > /tmp/golden.json
       - name: Check the committed Unity fixture
         run: |
@@ -44,4 +45,6 @@ jobs:
             exit 1
           fi
       - name: Check C# engine parity
+        # Report engine differences even when the committed fixture is stale.
+        if: ${{ !cancelled() && steps.golden.outcome == 'success' }}
         run: dotnet run -c Release --project client-unity/tools/parity -- /tmp/golden.json
