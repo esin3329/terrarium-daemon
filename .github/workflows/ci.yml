@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  engine-parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: npm ci
+      - name: Export TypeScript golden data
+        id: golden
+        run: npx tsx scripts/export-golden.ts > /tmp/golden.json
+      - name: Check the committed Unity fixture
+        run: |
+          fixture=client-unity/TerrariumDaemon/Tests/EditMode/battle-golden.json
+          if ! cmp -s /tmp/golden.json "$fixture"; then
+            echo "::error file=$fixture::Golden data mismatch. Regenerate with npx tsx scripts/export-golden.ts > $fixture and commit the result."
+            exit 1
+          fi
+      - name: Check C# engine parity
+        # Report engine differences even when the committed fixture is stale.
+        if: ${{ !cancelled() && steps.golden.outcome == 'success' }}
+        run: dotnet run -c Release --project client-unity/tools/parity -- /tmp/golden.json
