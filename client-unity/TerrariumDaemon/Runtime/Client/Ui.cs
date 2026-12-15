@@ -90,6 +90,36 @@ namespace TerrariumDaemon.Client
             return b;
         }
 
+        public static ScrollRect VerticalScroll(Transform parent, float x, float y, float w, float h)
+        {
+            // A transparent raycast target keeps wheel and drag working between rows.
+            var root = Panel(parent, "ScrollView", x, y, w, h, Color.clear);
+            var scroll = root.gameObject.AddComponent<ScrollRect>();
+            var viewport = Rect(root.transform, "Viewport", 0, 0, 0, 0);
+            viewport.anchorMax = Vector2.one;
+            viewport.gameObject.AddComponent<RectMask2D>();
+
+            var content = Rect(viewport, "Content", 0, 0, 0, 0);
+            content.anchorMin = content.pivot = new Vector2(0, 1);
+            content.anchorMax = Vector2.one;
+            var layout = content.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.childAlignment = TextAnchor.UpperLeft;
+            layout.childControlWidth = layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            layout.spacing = 4;
+            var fitter = content.gameObject.AddComponent<ContentSizeFitter>();
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            scroll.viewport = viewport;
+            scroll.content = content;
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.scrollSensitivity = 30;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            return scroll;
+        }
+
         /// <summary>Makes sure an EventSystem exists, using whichever input backend the project has enabled.</summary>
         public static void EnsureEventSystem()
         {

@@ -6,6 +6,8 @@ namespace TerrariumDaemon.Net
 {
     // DTOs mirror the Hono server's JSON (field names are camelCase on purpose).
 
+    [Serializable] public class GuestAuthRequest { public string userId; }
+    [Serializable] public class GuestAuthResponse { public bool ok; public string userId; public string token; }
     [Serializable] public class SyncRequest { public string userId; public TerrariumBoard board; }
     [Serializable] public class UserRequest { public string userId; }
     [Serializable] public class ClaimRequest { public string userId; public string battleId; }
@@ -17,6 +19,7 @@ namespace TerrariumDaemon.Net
     {
         public bool ok;
         public int powerRating;
+        public TerrariumBoard board;
         public OfflineYield offlineYield;
         public ResourceTotals totals;
         public long syncedAt;
@@ -64,12 +67,19 @@ namespace TerrariumDaemon.Net
         public ResourceTotals totals;
     }
 
-    [Serializable] public class ErrorResponse { public string error; }
+    [Serializable] public class ErrorResponse { public string error; public int retryAfterSeconds; }
 
     public class ApiException : Exception
     {
         public readonly long Status;
         public readonly string Code;
-        public ApiException(long status, string code) : base(code + " (HTTP " + status + ")") { Status = status; Code = code; }
+        public readonly int RetryAfterSeconds;
+
+        public ApiException(long status, string code, int retryAfterSeconds = 0) : base(code + " (HTTP " + status + ")")
+        {
+            Status = status;
+            Code = code;
+            RetryAfterSeconds = retryAfterSeconds;
+        }
     }
 }

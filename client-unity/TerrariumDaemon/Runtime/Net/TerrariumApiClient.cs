@@ -6,13 +6,22 @@ using TerrariumDaemon.Shared;
 
 namespace TerrariumDaemon.Net
 {
-    /// <summary>Thin async wrapper over the five REST endpoints. Call from the main thread.</summary>
+    /// <summary>Thin async wrapper over the REST endpoints. Call from the main thread.</summary>
     public class TerrariumApiClient
     {
+        const string GuestPath = "/api/v1/auth/guest";
         readonly string _baseUrl;
+        string _authToken;
         public int TimeoutSeconds = 10;
 
         public TerrariumApiClient(string baseUrl) { _baseUrl = baseUrl.TrimEnd('/'); }
+
+        public void SetAuthToken(string token) => _authToken = token;
+
+        public Task<GuestAuthResponse> RegisterGuest(string preferredUserId) =>
+            Send<GuestAuthResponse>("POST", GuestPath, string.IsNullOrEmpty(preferredUserId)
+                ? "{}"
+                : JsonUtility.ToJson(new GuestAuthRequest { userId = preferredUserId }));
 
         public Task<SyncResponse> Sync(string userId, TerrariumBoard board) =>
             Send<SyncResponse>("POST", "/api/v1/terrarium/sync", JsonUtility.ToJson(new SyncRequest { userId = userId, board = board }));
@@ -42,6 +51,8 @@ namespace TerrariumDaemon.Net
                     req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(jsonBody));
                     req.SetRequestHeader("Content-Type", "application/json");
                 }
+                if (!string.IsNullOrEmpty(_authToken) && path.StartsWith("/api/v1/", System.StringComparison.Ordinal) && path != GuestPath)
+                    req.SetRequestHeader("Authorization", "Bearer " + _authToken);
                 req.timeout = TimeoutSeconds;
 
                 var tcs = new TaskCompletionSource<bool>();
@@ -53,13 +64,14 @@ namespace TerrariumDaemon.Net
                     throw new ApiException(0, "NETWORK_ERROR: " + req.error);
                 if (req.responseCode < 200 || req.responseCode >= 300)
                 {
-                    string code = "HTTP_ERROR";
+                    ErrorResponse err = null;
                     if (!string.IsNullOrEmpty(text))
                     {
-                        try { var err = JsonUtility.FromJson<ErrorResponse>(text); if (!string.IsNullOrEmpty(err.error)) code = err.error; }
+                        try { err = JsonUtility.FromJson<ErrorResponse>(text); }
                         catch (System.ArgumentException) { }
                     }
-                    throw new ApiException(req.responseCode, code);
+                    string code = string.IsNullOrEmpty(err?.error) ? "HTTP_ERROR" : err.error;
+                    throw new ApiException(req.responseCode, code, err?.retryAfterSeconds ?? 0);
                 }
                 return JsonUtility.FromJson<T>(text);
             }
