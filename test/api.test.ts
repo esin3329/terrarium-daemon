@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { hashToken } from '../src/server/auth.js';
 import { getBoardCost, getUnitStats, hydrateBoard, STARTER_BUDGET } from '../src/shared/units.js';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/server/app.js';
 import { TerrariumDb } from '../src/server/db.js';
 import { MAX_OFFLINE_SECONDS, computePowerRating, calculateOfflineYield, resolveAsyncBattle } from '../src/shared/battle.js';
@@ -278,24 +278,70 @@ describe('authoritative board and wallet', () => {
   });
 });
 
-it('limits sliding windows independently by user and guest IP', async () => {
-  app = createApp({ db, now: () => clock, rateLimit: { windowSec: 10, maxRequests: 2 } });
+it('ignores rotating forwarding headers by default even without a socket', async () => {
+  vi.stubEnv('TRUST_PROXY', undefined);
+  try {
+    app = createApp({ db, now: () => clock, rateLimit: { windowSec: 10, maxRequests: 2 } });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  const register = (ip: string) => app.request(guest, {
+    method: 'POST', headers: { 'x-forwarded-for': ip, 'x-real-ip': ip },
+  });
+  expect((await register('192.0.2.1')).status).toBe(201);
+  expect((await register('192.0.2.2')).status).toBe(201);
+  const blocked = await register('192.0.2.3');
+  expect(blocked.status).toBe(429);
+  expect(await blocked.json()).toEqual({ error: 'RATE_LIMITED', retryAfterSeconds: 10 });
+});
+
+it('separates direct connections by socket address', async () => {
+  app = createApp({ db, trustProxy: false, rateLimit: { windowSec: 60, maxRequests: 1 } });
+  const register = (remoteAddress: string) =>
+    app.request(guest, { method: 'POST' }, { incoming: { socket: { remoteAddress } } });
+  expect((await register('192.0.2.1')).status).toBe(201);
+  expect((await register('192.0.2.2')).status).toBe(201);
+  expect((await register('192.0.2.1')).status).toBe(429);
+});
+
+it('limits invalid and missing credentials by IP without blocking players sharing that IP', async () => {
+  app = createApp({ db, now: () => clock, trustProxy: false, rateLimit: { windowSec: 10, maxRequests: 2 } });
+  const invalid = (n: number) => app.request('/api/v1/inbox/alice', {
+    headers: { authorization: 'Bearer ' + String(n).padStart(43, 'a'), 'x-forwarded-for': '192.0.2.' + n },
+  });
+  expect((await invalid(1)).status).toBe(401);
+  expect((await invalid(2)).status).toBe(401);
+  const blocked = await invalid(3);
+  expect(blocked.status).toBe(429);
+  expect(blocked.headers.get('Retry-After')).toBe('10');
+  expect(await blocked.json()).toEqual({ error: 'RATE_LIMITED', retryAfterSeconds: 10 });
+  expect((await app.request('/api/v1/inbox/alice')).status).toBe(429);
+  expect((await post(guest, {})).status).toBe(429);
+  expect((await inboxFor('alice')).status).toBe(200);
+  expect((await inboxFor('bob')).status).toBe(200);
+  clock += 10;
+  expect((await invalid(4)).status).toBe(401);
+});
+
+it('limits sliding windows independently by user and first forwarded IP with a trusted proxy', async () => {
+  app = createApp({ db, now: () => clock, trustProxy: true, rateLimit: { windowSec: 10, maxRequests: 2 } });
   const register = (ip: string) => app.request(guest, { method: 'POST', headers: { 'x-forwarded-for': ip } });
   await inboxFor('alice');
-  await register('a, proxy');
+  expect((await register('192.0.2.1, 192.0.2.254')).status).toBe(201);
   clock += 4;
   await inboxFor('alice');
-  await register('a');
-  for (const res of [await inboxFor('alice'), await register('a')]) {
+  expect((await register('192.0.2.1')).status).toBe(201);
+  for (const res of [await inboxFor('alice'), await register('192.0.2.1')]) {
     expect(res.status).toBe(429);
     expect(res.headers.get('Retry-After')).toBe('6');
     expect(await res.json()).toEqual({ error: 'RATE_LIMITED', retryAfterSeconds: 6 });
   }
   expect((await inboxFor('bob')).status).toBe(200);
-  expect((await register('b')).status).toBe(201);
+  expect((await register('192.0.2.2')).status).toBe(201);
+  expect((await app.request(guest, { method: 'POST', headers: { 'x-real-ip': '192.0.2.1' } })).status).toBe(429);
   clock += 6;
   expect((await inboxFor('alice')).status).toBe(200);
-  expect((await register('a')).status).toBe(201);
+  expect((await register('192.0.2.1')).status).toBe(201);
   expect((await inboxFor('alice')).status).toBe(429);
 });
 

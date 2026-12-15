@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import { Hono } from 'hono';
+import { getConnInfo } from '@hono/node-server/conninfo';
+import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { computePowerRating, resolveAsyncBattle, validateBoard } from '../shared/battle.js';
@@ -39,6 +40,8 @@ export interface AppDeps {
   /** Seed source; injectable for tests. */
   newSeed?: () => number;
   raidCooldownSec?: number;
+  /** Enable only behind a proxy that replaces client-supplied forwarding headers. */
+  trustProxy?: boolean;
   rateLimit?: { windowSec: number; maxRequests: number } | false;
 }
 
@@ -64,6 +67,19 @@ async function readJson<T>(
     });
   }
   return parsed.data;
+}
+
+function clientIp(c: Context, trustProxy: boolean): string {
+  if (trustProxy) {
+    const forwarded = c.req.header('x-forwarded-for')?.split(',', 1)[0].trim() || c.req.header('x-real-ip')?.trim();
+    if (forwarded) return forwarded;
+  }
+  try {
+    return getConnInfo(c).remote.address || 'local';
+  } catch {
+    // In-process app.request() calls have no Node HTTP socket.
+    return 'local';
+  }
 }
 
 function slidingWindow({ windowSec, maxRequests }: Exclude<AppDeps['rateLimit'], false | undefined>) {
@@ -107,6 +123,7 @@ export function createApp({
   now = () => Math.floor(Date.now() / 1000),
   newSeed,
   raidCooldownSec = Number(process.env.RAID_COOLDOWN_SEC ?? 300),
+  trustProxy = process.env.TRUST_PROXY === 'true',
   rateLimit = { windowSec: 60, maxRequests: 60 },
 }: AppDeps) {
   if (!Number.isInteger(raidCooldownSec) || raidCooldownSec < 0) throw new RangeError('Invalid raid cooldown');
@@ -132,22 +149,20 @@ export function createApp({
   });
 
   app.use('/api/v1/*', async (c, next) => {
-    let key: string;
-    if (c.req.method === 'POST' && c.req.path === '/api/v1/auth/guest') {
-      const ip = c.req.header('x-forwarded-for')?.split(',')[0].trim() || c.req.header('x-real-ip')?.trim() || 'unknown';
-      key = 'ip:' + ip;
-    } else {
-      const token = extractBearerToken(c.req.header('authorization'));
-      const authUserId = token && db.findUserIdByTokenHash(hashToken(token));
-      if (!authUserId) return c.json({ error: 'UNAUTHORIZED' }, 401);
-      c.set('userId', authUserId);
-      key = 'user:' + authUserId;
-    }
-    const retryAfterSeconds = limit && limit(key, now());
+    const guest = c.req.method === 'POST' && c.req.path === '/api/v1/auth/guest';
+    const token = guest ? null : extractBearerToken(c.req.header('authorization'));
+    // Only 32-byte base64url tokens can have been issued by this server.
+    const authUserId = token && /^[A-Za-z0-9_-]{43}$/.test(token)
+      ? db.findUserIdByTokenHash(hashToken(token))
+      : undefined;
+    // Valid sessions never consume or depend on the shared guest/failed-auth quota.
+    const retryAfterSeconds = limit && limit(authUserId ? 'user:' + authUserId : 'ip:' + clientIp(c, trustProxy), now());
     if (retryAfterSeconds) {
       c.header('Retry-After', String(retryAfterSeconds));
       return c.json({ error: 'RATE_LIMITED', retryAfterSeconds }, 429);
     }
+    if (authUserId) c.set('userId', authUserId);
+    else if (!guest) return c.json({ error: 'UNAUTHORIZED' }, 401);
     await next();
   });
 
