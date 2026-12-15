@@ -10,7 +10,62 @@ import {
   validateBoard,
 } from '../src/shared/battle.js';
 import type { TerrariumBoard } from '../src/shared/types.js';
+import {
+  STARTER_BUDGET,
+  createStarterBoard,
+  createUnit,
+  getBoardCost,
+  getUnitStats,
+  getUnitTotalCost,
+  hydrateBoard,
+} from '../src/shared/units.js';
 import { boardA, boardB, boardHuge } from './fixtures.js';
+
+describe('unit rules', () => {
+  it.each([
+    ['PRODUCER', 1, 38, 3, 40, 0],
+    ['PREDATOR', 1, 62, 14, 70, 10],
+    ['GUARDIAN', 1, 110, 6, 60, 5],
+    ['PRODUCER', 10, 110, 12, 1390, 225],
+    ['PREDATOR', 10, 170, 50, 2320, 460],
+    ['GUARDIAN', 10, 290, 24, 2085, 365],
+  ] as const)('computes %s stats and cumulative cost at level %i', (role, level, hp, atk, biomass, spores) => {
+    expect(getUnitStats(role, level)).toEqual({ hp, atk });
+    expect(getUnitTotalCost(role, level)).toEqual({ biomass, spores });
+  });
+
+  it('hydrates independent copies and preserves identity and position', () => {
+    const before = structuredClone(boardA);
+    const hydrated = hydrateBoard(boardA);
+    expect(hydrated).toEqual({
+      biomeId: boardA.biomeId,
+      units: [
+        { ...before.units[0], hp: 150, atk: 10 },
+        { ...before.units[1], hp: 86, atk: 22 },
+        { ...before.units[2], hp: 46, atk: 4 },
+      ],
+    });
+    hydrated.units.forEach((unit, i) => expect(unit).not.toBe(boardA.units[i]));
+    expect(boardA).toEqual(before);
+  });
+
+  it('creates a valid starter formation within both budget limits', () => {
+    const board = createStarterBoard();
+    expect(board.biomeId).toBe('moss-cave');
+    expect(board.units).toEqual([
+      createUnit('GUARDIAN', 2, 0, 1, 'u01'),
+      createUnit('GUARDIAN', 2, 0, 2, 'u02'),
+      createUnit('PREDATOR', 2, 1, 1, 'u11'),
+      createUnit('PRODUCER', 2, 3, 0, 'u30'),
+      createUnit('PRODUCER', 2, 3, 3, 'u33'),
+    ]);
+    expect(validateBoard(board)).toEqual([]);
+    const cost = getBoardCost(board);
+    expect(cost).toEqual({ biomass: 470, spores: 56 });
+    expect(cost.biomass).toBeLessThanOrEqual(STARTER_BUDGET.biomass);
+    expect(cost.spores).toBeLessThanOrEqual(STARTER_BUDGET.spores);
+  });
+});
 
 describe('offline yield (server timestamps)', () => {
   it('caps elapsed time at 24h', () => {
@@ -39,6 +94,13 @@ describe('offline yield (server timestamps)', () => {
 });
 
 describe('board validation & power rating', () => {
+  it.each([
+    { level: 0 }, { level: 11 }, { level: 1.5 }, { id: '' }, { id: 'a'.repeat(33) }, { id: 1 }, { role: 'UNKNOWN' },
+  ])('rejects invalid unit data %j', (patch) => {
+    const board = { ...boardA, units: [{ ...boardA.units[0], ...patch }] } as TerrariumBoard;
+    expect(validateBoard(board)).not.toEqual([]);
+  });
+
   it('accepts a valid board', () => {
     expect(validateBoard(boardA)).toEqual([]);
   });
@@ -69,6 +131,35 @@ describe('board validation & power rating', () => {
 });
 
 describe('deterministic battle engine', () => {
+  it('starts both sides at canonical index zero on tick one', () => {
+    const reversed = { ...boardA, units: [...boardA.units].reverse() };
+    const { log } = resolveAsyncBattle(reversed, boardB, 42);
+    expect(log.slice(0, 2)).toMatchObject([
+      { tick: 1, actorSide: 'ATTACKER', actorId: 'g1' },
+      { tick: 1, actorSide: 'DEFENDER', actorId: 'g2' },
+    ]);
+  });
+
+  it('continues at the next canonical slot after the first actor dies', () => {
+    const team = { ...boardA, units: [{ ...boardA.units[0], hp: 1 }, ...boardA.units.slice(1)] };
+    const enemy = { ...boardB, units: [{ ...boardB.units[1], hp: 1000, atk: 5 }] };
+    const { log } = resolveAsyncBattle(team, enemy, 7);
+    expect(log[1]).toMatchObject({ targetId: 'g1', targetRemainingHp: 0 });
+    expect(log.filter(e => e.actorSide === 'ATTACKER').slice(0, 5).map(e => e.actorId))
+      .toEqual(['g1', 'p1', 'r1', 'p1', 'r1']);
+  });
+
+  it('skips the damage roll and reflection at zero attack', () => {
+    const attacker = { ...boardA, units: [{ ...boardA.units[1], atk: 0 }] };
+    const defender = { ...boardB, units: [{ ...boardB.units[0], atk: 100 }] };
+    const { log } = resolveAsyncBattle(attacker, defender, 42);
+    expect(log[0]).toMatchObject({ targetId: 'g2', damage: 0, reflected: 0, targetRemainingHp: 115, actorRemainingHp: 70 });
+    const rng = createRng(42);
+    rng(); // attacker target
+    rng(); // defender target
+    expect(log[1].damage).toBe(Math.round(100 * (0.9 + rng() * 0.25)));
+  });
+
   it('rng is reproducible and in [0,1)', () => {
     const a = createRng(42);
     const b = createRng(42);
@@ -138,6 +229,11 @@ describe('deterministic battle engine', () => {
 
   it('matches a golden snapshot so engine changes are deliberate', () => {
     const r = resolveAsyncBattle(boardA, boardB, 20261215);
-    expect({ winner: r.winnerSide, ticks: r.totalTicks, entries: r.log.length }).toMatchSnapshot();
+    expect({
+      winner: r.winnerSide,
+      ticks: r.totalTicks,
+      entries: r.log.length,
+      actors: r.log.map(entry => entry.actorId).join(' '),
+    }).toMatchSnapshot();
   });
 });

@@ -11,7 +11,7 @@ namespace TerrariumDaemon.Shared
     /// </summary>
     public static class BattleEngine
     {
-        public const int EngineVersion = 1;
+        public const int EngineVersion = 2;
         public const int GridCols = 6;
         public const int GridRows = 4;
         public const int MaxUnits = GridCols * GridRows;
@@ -51,6 +51,9 @@ namespace TerrariumDaemon.Shared
             var cells = new HashSet<int>();
             foreach (var u in units)
             {
+                if (string.IsNullOrEmpty(u.id) || u.id.Length > 32) errors.Add("unit id must be a string of 1..32 characters");
+                if (Array.IndexOf(Roles.All, u.role) < 0) errors.Add("invalid unit role");
+                if (u.level < UnitRules.MinUnitLevel || u.level > UnitRules.MaxUnitLevel) errors.Add("invalid unit level");
                 if (!ids.Add(u.id)) errors.Add("duplicate unit id \"" + u.id + "\"");
                 if (u.x < 0 || u.x >= GridCols || u.y < 0 || u.y >= GridRows)
                 {
@@ -150,6 +153,16 @@ namespace TerrariumDaemon.Shared
             return list;
         }
 
+        static int NextAliveIndex(List<TerrariumUnit> team, int startIdx)
+        {
+            for (int offset = 0; offset < team.Count; offset++)
+            {
+                int idx = (startIdx + offset) % team.Count;
+                if (team[idx].hp > 0) return idx;
+            }
+            return -1;
+        }
+
         static TerrariumUnit PickTarget(List<TerrariumUnit> candidates, Rng rng)
         {
             var pool = new List<TerrariumUnit>();
@@ -165,10 +178,10 @@ namespace TerrariumDaemon.Shared
 
         static BattleLogEntry Strike(int tick, string side, TerrariumUnit actor, TerrariumUnit target, Rng rng)
         {
-            int roll = Math.Max(1, (int)JsRound(actor.atk * (0.9 + rng.Next() * 0.25)));
+            int roll = actor.atk <= 0 ? 0 : Math.Max(1, (int)JsRound(actor.atk * (0.9 + rng.Next() * 0.25)));
             int damage = roll;
             int reflected = 0;
-            if (target.role == Roles.Guardian)
+            if (roll > 0 && target.role == Roles.Guardian)
             {
                 damage = Math.Max(1, (int)JsRound(roll * (1 - GuardianDamageReduction)));
                 reflected = (int)JsRound(damage * GuardianReflectRatio);
@@ -196,6 +209,7 @@ namespace TerrariumDaemon.Shared
             var defTeam = CanonicalTeam(defenderBoard);
             var log = new List<BattleLogEntry>();
 
+            int atkCursor = 0, defCursor = 0;
             int tick = 0;
             while (tick < MaxTicks)
             {
@@ -204,10 +218,13 @@ namespace TerrariumDaemon.Shared
                 for (int s = 0; s < 2; s++)
                 {
                     bool attacking = s == 0;
-                    var actors = Alive(attacking ? atkTeam : defTeam);
+                    var actors = attacking ? atkTeam : defTeam;
+                    int actorIdx = NextAliveIndex(actors, attacking ? atkCursor : defCursor);
                     var targets = Alive(attacking ? defTeam : atkTeam);
-                    if (actors.Count == 0 || targets.Count == 0) break;
-                    var actor = actors[tick % actors.Count];
+                    if (actorIdx == -1 || targets.Count == 0) break;
+                    if (attacking) atkCursor = (actorIdx + 1) % atkTeam.Count;
+                    else defCursor = (actorIdx + 1) % defTeam.Count;
+                    var actor = actors[actorIdx];
                     log.Add(Strike(tick, attacking ? Sides.Attacker : Sides.Defender, actor, PickTarget(targets, rng), rng));
                 }
             }

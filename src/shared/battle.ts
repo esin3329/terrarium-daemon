@@ -6,12 +6,14 @@ import type {
   TerrariumBoard,
   TerrariumUnit,
 } from './types.js';
+import { MAX_UNIT_LEVEL, MIN_UNIT_LEVEL } from './units.js';
 
 /**
  * Shared, deterministic game rules. This file must stay free of I/O, Date.now() and Math.random()
  * so that the server and the desktop client compute byte-identical results.
  */
 
+export const ENGINE_VERSION = 2;
 export const GRID_COLS = 6;
 export const GRID_ROWS = 4;
 export const MAX_UNITS = GRID_COLS * GRID_ROWS;
@@ -41,6 +43,9 @@ export function validateBoard(board: TerrariumBoard): string[] {
   const ids = new Set<string>();
   const cells = new Set<string>();
   for (const u of board.units) {
+    if (typeof u.id !== 'string' || !u.id.length || u.id.length > 32) errors.push('unit id must be a string of 1..32 characters');
+    if (u.role !== 'PRODUCER' && u.role !== 'PREDATOR' && u.role !== 'GUARDIAN') errors.push('invalid unit role');
+    if (!Number.isInteger(u.level) || u.level < MIN_UNIT_LEVEL || u.level > MAX_UNIT_LEVEL) errors.push('invalid unit level');
     if (ids.has(u.id)) errors.push(`duplicate unit id "${u.id}"`);
     ids.add(u.id);
     if (!Number.isInteger(u.x) || u.x < 0 || u.x >= GRID_COLS || !Number.isInteger(u.y) || u.y < 0 || u.y >= GRID_ROWS) {
@@ -107,6 +112,14 @@ function canonicalTeam(board: TerrariumBoard): TerrariumUnit[] {
     .sort((a, b) => a.x - b.x || a.y - b.y || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
+function nextAliveIndex(team: TerrariumUnit[], startIdx: number): number {
+  for (let offset = 0; offset < team.length; offset++) {
+    const idx = (startIdx + offset) % team.length;
+    if (team[idx].hp > 0) return idx;
+  }
+  return -1;
+}
+
 /** Guardians taunt; without guardians the front-most occupied column is exposed. */
 function pickTarget(candidates: TerrariumUnit[], rng: () => number): TerrariumUnit {
   const guardians = candidates.filter((u) => u.role === 'GUARDIAN');
@@ -125,10 +138,10 @@ function strike(
   target: TerrariumUnit,
   rng: () => number
 ): BattleLogEntry {
-  const roll = Math.max(1, Math.round(actor.atk * (0.9 + rng() * 0.25)));
+  const roll = actor.atk <= 0 ? 0 : Math.max(1, Math.round(actor.atk * (0.9 + rng() * 0.25)));
   let damage = roll;
   let reflected = 0;
-  if (target.role === 'GUARDIAN') {
+  if (roll > 0 && target.role === 'GUARDIAN') {
     damage = Math.max(1, Math.round(roll * (1 - GUARDIAN_DAMAGE_REDUCTION)));
     reflected = Math.round(damage * GUARDIAN_REFLECT_RATIO);
   }
@@ -163,16 +176,22 @@ export function resolveAsyncBattle(
   const alive = (team: TerrariumUnit[]) => team.filter((u) => u.hp > 0);
   const log: BattleLogEntry[] = [];
 
+  let atkCursor = 0;
+  let defCursor = 0;
   let tick = 0;
   while (tick < MAX_TICKS) {
     if (alive(atkTeam).length === 0 || alive(defTeam).length === 0) break;
     tick += 1;
 
     for (const side of ['ATTACKER', 'DEFENDER'] as const) {
-      const actors = alive(side === 'ATTACKER' ? atkTeam : defTeam);
-      const targets = alive(side === 'ATTACKER' ? defTeam : atkTeam);
-      if (actors.length === 0 || targets.length === 0) break;
-      const actor = actors[tick % actors.length];
+      const attacking = side === 'ATTACKER';
+      const actors = attacking ? atkTeam : defTeam;
+      const actorIdx = nextAliveIndex(actors, attacking ? atkCursor : defCursor);
+      const targets = alive(attacking ? defTeam : atkTeam);
+      if (actorIdx === -1 || targets.length === 0) break;
+      if (attacking) atkCursor = (actorIdx + 1) % atkTeam.length;
+      else defCursor = (actorIdx + 1) % defTeam.length;
+      const actor = actors[actorIdx];
       log.push(strike(tick, side, actor, pickTarget(targets, rng), rng));
     }
   }

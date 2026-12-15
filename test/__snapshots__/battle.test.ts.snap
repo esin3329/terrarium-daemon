@@ -2,6 +2,7 @@
 
 exports[`deterministic battle engine > matches a golden snapshot so engine changes are deliberate 1`] = `
 {
+  "actors": "g1 g2 p1 p2 r1 r2 g1 g2 p1 p2 r1 r2 g1 g2 p1 p2 r1 r2 g1 p2 p1 r2 r1 r2 p1 r2 r1 r2 p1",
   "entries": 29,
   "ticks": 15,
   "winner": "ATTACKER",
