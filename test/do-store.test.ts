@@ -176,11 +176,22 @@ describe('Durable Object SQLite contract', () => {
   });
 });
 
-it('uses the Cloudflare client IP before other forwarding headers when trusted', async () => {
-  const limited = createApp({ db, trustProxy: true, rateLimit: { windowSec: 60, maxRequests: 1 } });
-  const request = (ip: string, forwarded: string) => limited.request('/api/v1/auth/guest', {
+function limitedGuestRequest(trustCloudflare?: boolean) {
+  const limited = createApp({ db, trustProxy: true, trustCloudflare, rateLimit: { windowSec: 60, maxRequests: 1 } });
+  return (ip: string, forwarded: string) => limited.request('/api/v1/auth/guest', {
     method: 'POST', headers: { 'cf-connecting-ip': ip, 'x-forwarded-for': forwarded },
   });
+}
+
+it('ignores rotating Cloudflare headers behind a generic trusted proxy', async () => {
+  const request = limitedGuestRequest();
+  expect((await request('192.0.2.1', '192.0.2.3')).status).toBe(201);
+  expect((await request('192.0.2.2', '192.0.2.3')).status).toBe(429);
+  expect((await request('192.0.2.2', '192.0.2.4')).status).toBe(201);
+});
+
+it('uses the Cloudflare client IP before other forwarding headers when explicitly trusted', async () => {
+  const request = limitedGuestRequest(true);
   expect((await request('192.0.2.1', '192.0.2.3')).status).toBe(201);
   expect((await request('192.0.2.1', '192.0.2.4')).status).toBe(429);
   expect((await request('192.0.2.2', '192.0.2.3')).status).toBe(201);

@@ -48,6 +48,8 @@ export interface AppDeps {
   raidCooldownSec?: number;
   /** Enable only behind a proxy that replaces client-supplied forwarding headers. */
   trustProxy?: boolean;
+  /** Enable only when Cloudflare supplies the client IP. */
+  trustCloudflare?: boolean;
   rateLimit?: { windowSec: number; maxRequests: number } | false;
 }
 
@@ -75,10 +77,13 @@ async function readJson<T>(
   return parsed.data;
 }
 
-function clientIp(c: Context, trustProxy: boolean): string {
+function clientIp(c: Context, trustProxy: boolean, trustCloudflare: boolean): string {
+  if (trustCloudflare) {
+    const ip = c.req.header('cf-connecting-ip')?.trim();
+    if (ip) return ip;
+  }
   if (trustProxy) {
-    const forwarded = c.req.header('cf-connecting-ip')?.trim() ||
-      c.req.header('x-forwarded-for')?.split(',', 1)[0].trim() || c.req.header('x-real-ip')?.trim();
+    const forwarded = c.req.header('x-forwarded-for')?.split(',', 1)[0].trim() || c.req.header('x-real-ip')?.trim();
     if (forwarded) return forwarded;
   }
   try {
@@ -132,6 +137,7 @@ export function createApp({
   newSeed,
   raidCooldownSec = Number(process.env.RAID_COOLDOWN_SEC ?? 300),
   trustProxy = process.env.TRUST_PROXY === 'true',
+  trustCloudflare = false,
   rateLimit = { windowSec: 60, maxRequests: 60 },
 }: AppDeps) {
   if (!Number.isInteger(raidCooldownSec) || raidCooldownSec < 0) throw new RangeError('Invalid raid cooldown');
@@ -175,7 +181,8 @@ export function createApp({
       ? db.findUserIdByTokenHash(hashToken(token))
       : undefined;
     // Valid sessions never consume or depend on the shared guest/failed-auth quota.
-    const retryAfterSeconds = limit && limit(authUserId ? 'user:' + authUserId : 'ip:' + clientIp(c, trustProxy), now());
+    const retryAfterSeconds = limit && limit(
+      authUserId ? 'user:' + authUserId : 'ip:' + clientIp(c, trustProxy, trustCloudflare), now());
     if (retryAfterSeconds) {
       c.header('Retry-After', String(retryAfterSeconds));
       return c.json({ error: 'RATE_LIMITED', retryAfterSeconds }, 429);

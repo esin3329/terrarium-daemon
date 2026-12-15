@@ -12,7 +12,7 @@
     "typecheck:cf": "tsc --noEmit -p tsconfig.cloudflare.json",
     "cf:stage": "npm run build && node scripts/cf-stage-assets.mjs",
     "cf:dry-run": "npm run cf:stage && wrangler deploy --dry-run --outdir .wrangler/dry-run",
-    "cf:deploy": "npm run cf:stage && wrangler deploy",
+    "cf:deploy": "npm run build && node scripts/cf-stage-assets.mjs --require-public && wrangler deploy",
     "golden": "tsx scripts/export-golden.ts"
   },
   "dependencies": {

@@ -118,7 +118,8 @@ export class TerrariumDO extends DurableObject<Env> {
       const store = new DoTerrariumStore(this.ctx.storage);
       store.seedBotSnapshots(Math.floor(Date.now() / 1000));
       const app = createApp({
-        db: store, trustProxy: true, raidCooldownSec: Number(this.env.RAID_COOLDOWN_SEC ?? 60),
+        db: store, trustProxy: true, trustCloudflare: true,
+        raidCooldownSec: Number(this.env.RAID_COOLDOWN_SEC ?? 60),
       });
       this.backend = { store, app };
     }
