@@ -20,8 +20,9 @@ namespace TerrariumDaemon.Client
         [Tooltip("Seconds between automatic snapshot syncs (spec: 10 minutes).")] public float syncIntervalSeconds = 600f;
         [Tooltip("Delay after an edit before syncing the new arrangement.")] public float syncAfterEditSeconds = 2f;
 
-        const string PrefServer = "td.server", PrefUser = "td.userId", PrefBoard = "td.board";
-        const string PrefToken = "td.authToken", PrefTokenServer = "td.authServer";
+        const string PrefServer = "td.server", PrefBoard = "td.board";
+        string UserKey => "td.userId@" + _serverBase;
+        string TokenKey => "td.authToken@" + _serverBase;
         const float RefW = 1920, RefH = 162;
 
         TerrariumApiClient _api;
@@ -53,17 +54,9 @@ namespace TerrariumDaemon.Client
             Application.targetFrameRate = 30; // a desktop daemon should stay light
             QualitySettings.vSyncCount = 0;
 
-            _serverBase = ResolveServerUrl().TrimEnd('/');
+            _serverBase = NormalizeServer(ResolveServerUrl());
             _api = new TerrariumApiClient(_serverBase);
-            _userId = PlayerPrefs.GetString(PrefUser, "");
-            if (string.IsNullOrEmpty(_userId))
-            {
-                _userId = "player-" + Guid.NewGuid().ToString("N").Substring(0, 10);
-                PlayerPrefs.SetString(PrefUser, _userId);
-            }
-            // Never forward a stored bearer token to a different -server destination.
-            if (PlayerPrefs.GetString(PrefTokenServer, "") == _serverBase)
-                _authToken = PlayerPrefs.GetString(PrefToken, "");
+            LoadCredentials();
             _board = LoadBoard();
 
             SetupCamera();
@@ -98,6 +91,47 @@ namespace TerrariumDaemon.Client
             return PlayerPrefs.GetString(PrefServer, "http://localhost:3001");
         }
 
+        static string NormalizeServer(string value)
+        {
+            string url = (value ?? "").Trim();
+            if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
+                url = uri.AbsoluteUri;
+            return url.TrimEnd('/');
+        }
+
+        void LoadCredentials()
+        {
+            _userId = PlayerPrefs.GetString(UserKey, "");
+            if (!string.IsNullOrEmpty(_userId))
+            {
+                _authToken = PlayerPrefs.GetString(TokenKey, "");
+                return;
+            }
+
+            // Legacy keys remain read-only so another server can still migrate its own account.
+            string legacyServer = NormalizeServer(PlayerPrefs.GetString("td.authServer", ""));
+            string legacyUser = PlayerPrefs.GetString("td.userId", "");
+            bool sameServer = legacyServer.Length > 0 && legacyServer == _serverBase;
+            if (!string.IsNullOrEmpty(legacyUser) && (legacyServer.Length == 0 || sameServer))
+            {
+                _userId = legacyUser;
+                if (sameServer) _authToken = PlayerPrefs.GetString("td.authToken", "");
+            }
+            else
+            {
+                _userId = "player-" + Guid.NewGuid().ToString("N").Substring(0, 10);
+            }
+            SaveCredentials();
+        }
+
+        void SaveCredentials()
+        {
+            PlayerPrefs.SetString(UserKey, _userId);
+            if (string.IsNullOrEmpty(_authToken)) PlayerPrefs.DeleteKey(TokenKey);
+            else PlayerPrefs.SetString(TokenKey, _authToken);
+            PlayerPrefs.Save();
+        }
+
         static TerrariumBoard LoadBoard()
         {
             var json = PlayerPrefs.GetString(PrefBoard, "");
@@ -106,7 +140,11 @@ namespace TerrariumDaemon.Client
                 try
                 {
                     var b = JsonUtility.FromJson<TerrariumBoard>(json);
-                    if (b != null && BattleEngine.ValidateBoard(b).Count == 0) return b;
+                    if (b?.units != null && !b.units.Exists(unit => unit == null))
+                    {
+                        b = UnitRules.HydrateBoard(b);
+                        if (BattleEngine.ValidateBoard(b).Count == 0) return b;
+                    }
                 }
                 catch (ArgumentException) { }
             }
@@ -238,10 +276,7 @@ namespace TerrariumDaemon.Client
 
                 _userId = guest.userId;
                 _authToken = guest.token;
-                PlayerPrefs.SetString(PrefUser, _userId);
-                PlayerPrefs.SetString(PrefToken, _authToken);
-                PlayerPrefs.SetString(PrefTokenServer, _serverBase);
-                PlayerPrefs.Save();
+                SaveCredentials();
             }
             _api.SetAuthToken(_authToken);
         }
@@ -257,8 +292,7 @@ namespace TerrariumDaemon.Client
                 {
                     _authToken = null;
                     _api.SetAuthToken(null);
-                    PlayerPrefs.DeleteKey(PrefToken);
-                    PlayerPrefs.Save();
+                    SaveCredentials();
                     _inbox = null;
                     RenderInbox();
                     _biomass = _spores = 0;
@@ -277,11 +311,11 @@ namespace TerrariumDaemon.Client
         {
             switch (e.Code)
             {
-                case "NO_OPPONENT_IN_RANGE": return "전투력 ±15% 안에 상대가 없어요";
+                case "NO_OPPONENT_IN_RANGE": return "매칭 범위 안에 상대가 없어요";
                 case "SNAPSHOT_NOT_FOUND": return "먼저 동기화가 필요해요";
                 case "ALREADY_CLAIMED_OR_NOT_FOUND": return "이미 받은 보상이에요";
                 case "INVALID_BOARD": return "배치가 올바르지 않아요";
-                case "INSUFFICIENT_RESOURCES": return "자원이 부족해 배치를 적용할 수 없어요";
+                case "INSUFFICIENT_RESOURCES": return "자원이 부족해 배치를 적용할 수 없어요 (유닛을 줄이거나 자원을 모아 주세요)";
                 case "RAID_COOLDOWN": return e.RetryAfterSeconds > 0
                     ? "침공 쿨다운 중이에요 (" + e.RetryAfterSeconds + "초 남음)" : "침공 쿨다운 중이에요";
                 case "RATE_LIMITED": return "요청이 너무 많아요. 잠시 후 다시 시도해 주세요";
@@ -404,20 +438,25 @@ namespace TerrariumDaemon.Client
         Task ClaimAll() => Guard("모두 받기", async () =>
         {
             var rewards = _inbox.unclaimedBattles;
-            int claimed = 0;
+            int claimed = 0, skipped = 0;
             try
             {
                 foreach (var battle in rewards)
                 {
-                    await ClaimReward(battle);
+                    try { await ClaimReward(battle); }
+                    catch (ApiException e) when (e.Status == 409 && e.Code == "ALREADY_CLAIMED_OR_NOT_FOUND")
+                    {
+                        skipped++;
+                        continue;
+                    }
                     claimed++;
                 }
                 SetStatus("보상 " + claimed + "건 수령 완료");
             }
             finally
             {
-                // Keep confirmed claims out of the UI even if the refresh also fails.
-                rewards.RemoveRange(0, claimed);
+                // Both claimed and stale rows are resolved, even when the refresh fails.
+                rewards.RemoveRange(0, claimed + skipped);
                 try { await LoadInbox(); }
                 catch (ApiException e)
                 {
