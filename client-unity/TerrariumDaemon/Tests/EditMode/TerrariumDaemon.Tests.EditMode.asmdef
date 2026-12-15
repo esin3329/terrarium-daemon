@@ -1,0 +1,11 @@
+{
+    "name": "TerrariumDaemon.Tests.EditMode",
+    "rootNamespace": "TerrariumDaemon.Tests",
+    "references": ["TerrariumDaemon.Shared", "TerrariumDaemon.Runtime", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "overrideReferences": true,
+    "precompiledReferences": ["nunit.framework.dll"],
+    "autoReferenced": false,
+    "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}

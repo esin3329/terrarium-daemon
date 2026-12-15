@@ -1,0 +1,92 @@
+using System;
+using System.Collections.Generic;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+using TerrariumDaemon.Net;
+using TerrariumDaemon.Shared;
+
+namespace TerrariumDaemon.Tests
+{
+    /// <summary>
+    /// Replays golden cases exported from the server's TypeScript engine (scripts/export-golden.ts).
+    /// If any case differs, the client would show a replay that does not match the server's result.
+    /// </summary>
+    public class EngineParityTests
+    {
+        [Serializable] class BattleCase { public TerrariumBoard attacker; public TerrariumBoard defender; public int seed; public AsyncBattleOutcome expected; }
+        [Serializable] class YieldCase { public TerrariumBoard board; public long lastSyncedAt; public long now; public OfflineYield expected; }
+        [Serializable] class PowerCase { public TerrariumBoard board; public int expected; }
+        [Serializable] class Golden { public int engineVersion; public List<BattleCase> battles; public List<YieldCase> yields; public List<PowerCase> powers; }
+
+        static Golden _golden;
+
+        static Golden Load()
+        {
+            if (_golden != null) return _golden;
+            var guids = AssetDatabase.FindAssets("battle-golden t:TextAsset");
+            Assert.IsNotEmpty(guids, "battle-golden.json not found");
+            var text = AssetDatabase.LoadAssetAtPath<TextAsset>(AssetDatabase.GUIDToAssetPath(guids[0])).text;
+            _golden = JsonUtility.FromJson<Golden>(text);
+            return _golden;
+        }
+
+        [Test]
+        public void EngineVersionMatchesGolden() => Assert.AreEqual(BattleEngine.EngineVersion, Load().engineVersion);
+
+        [Test]
+        public void BattlesMatchServerExactly()
+        {
+            var g = Load();
+            Assert.Greater(g.battles.Count, 0);
+            foreach (var c in g.battles)
+            {
+                var got = BattleEngine.ResolveAsyncBattle(c.attacker, c.defender, c.seed);
+                Assert.AreEqual(JsonUtility.ToJson(c.expected), JsonUtility.ToJson(got), "seed " + c.seed);
+            }
+        }
+
+        [Test]
+        public void OfflineYieldMatchesServer()
+        {
+            foreach (var c in Load().yields)
+                Assert.AreEqual(JsonUtility.ToJson(c.expected), JsonUtility.ToJson(BattleEngine.CalculateOfflineYield(c.board, c.lastSyncedAt, c.now)));
+        }
+
+        [Test]
+        public void PowerRatingMatchesServer()
+        {
+            foreach (var c in Load().powers)
+                Assert.AreEqual(c.expected, BattleEngine.ComputePowerRating(c.board));
+        }
+
+        [Test]
+        public void JsRoundDiffersFromBankersRounding()
+        {
+            Assert.AreEqual(3, BattleEngine.JsRound(2.5));
+            Assert.AreEqual(-2, BattleEngine.JsRound(-2.5));
+        }
+
+        [Test]
+        public void ResolveDoesNotMutateInputs()
+        {
+            var c = Load().battles[0];
+            var before = JsonUtility.ToJson(c.attacker) + JsonUtility.ToJson(c.defender);
+            BattleEngine.ResolveAsyncBattle(c.attacker, c.defender, c.seed);
+            Assert.AreEqual(before, JsonUtility.ToJson(c.attacker) + JsonUtility.ToJson(c.defender));
+        }
+
+        [Test]
+        public void InboxJsonParses()
+        {
+            const string json = "{\"userId\":\"alice\",\"unclaimedBattles\":[{\"battleId\":\"b1\",\"attackerId\":\"alice\",\"defenderId\":\"bob\"," +
+                "\"rngSeed\":7,\"winnerSide\":\"ATTACKER\",\"reward\":{\"biomass\":180,\"spores\":25},\"createdAt\":1," +
+                "\"attackerBoard\":{\"biomeId\":\"m\",\"units\":[{\"id\":\"a\",\"role\":\"GUARDIAN\",\"level\":1,\"hp\":10,\"atk\":1,\"x\":0,\"y\":0}]}," +
+                "\"defenderBoard\":{\"biomeId\":\"n\",\"units\":[]}}],\"defenseReports\":[]}";
+            var r = JsonUtility.FromJson<InboxResponse>(json);
+            Assert.AreEqual(1, r.unclaimedBattles.Count);
+            Assert.AreEqual("GUARDIAN", r.unclaimedBattles[0].attackerBoard.units[0].role);
+            Assert.AreEqual(180, r.unclaimedBattles[0].reward.biomass);
+        }
+    }
+}

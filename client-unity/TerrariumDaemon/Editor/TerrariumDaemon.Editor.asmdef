@@ -1,0 +1,8 @@
+{
+    "name": "TerrariumDaemon.Editor",
+    "rootNamespace": "TerrariumDaemon.EditorTools",
+    "references": ["TerrariumDaemon.Runtime"],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "autoReferenced": false
+}

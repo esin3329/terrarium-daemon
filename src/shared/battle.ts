@@ -1,0 +1,196 @@
+import type {
+  AsyncBattleOutcome,
+  BattleLogEntry,
+  BattleSide,
+  OfflineYield,
+  TerrariumBoard,
+  TerrariumUnit,
+} from './types.js';
+
+/**
+ * Shared, deterministic game rules. This file must stay free of I/O, Date.now() and Math.random()
+ * so that the server and the desktop client compute byte-identical results.
+ */
+
+export const GRID_COLS = 6;
+export const GRID_ROWS = 4;
+export const MAX_UNITS = GRID_COLS * GRID_ROWS;
+export const MAX_OFFLINE_SECONDS = 24 * 60 * 60; // 24h cap for offline idle accrual
+export const MAX_TICKS = 60;
+
+export const GUARDIAN_DAMAGE_REDUCTION = 0.2; // guardians absorb 20% of incoming damage
+export const GUARDIAN_REFLECT_RATIO = 0.25; // and reflect 25% of the damage they take
+export const PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN = 1;
+
+export const REWARDS = {
+  win: { biomass: 180, spores: 25 },
+  loss: { biomass: 45, spores: 5 },
+} as const;
+
+const ROLE_POWER_MULT: Record<TerrariumUnit['role'], number> = {
+  PREDATOR: 1.25,
+  GUARDIAN: 1.15,
+  PRODUCER: 0.8,
+};
+
+/** Returns a list of human-readable problems; empty means the board is valid. */
+export function validateBoard(board: TerrariumBoard): string[] {
+  const errors: string[] = [];
+  if (board.units.length === 0) errors.push('board has no units');
+  if (board.units.length > MAX_UNITS) errors.push(`board has more than ${MAX_UNITS} units`);
+  const ids = new Set<string>();
+  const cells = new Set<string>();
+  for (const u of board.units) {
+    if (ids.has(u.id)) errors.push(`duplicate unit id "${u.id}"`);
+    ids.add(u.id);
+    if (!Number.isInteger(u.x) || u.x < 0 || u.x >= GRID_COLS || !Number.isInteger(u.y) || u.y < 0 || u.y >= GRID_ROWS) {
+      errors.push(`unit "${u.id}" is outside the ${GRID_COLS}x${GRID_ROWS} grid`);
+      continue;
+    }
+    const cell = `${u.x},${u.y}`;
+    if (cells.has(cell)) errors.push(`cell (${cell}) is occupied twice`);
+    cells.add(cell);
+  }
+  return errors;
+}
+
+/** Grid-aware power rating used for ±15% matchmaking. */
+export function computePowerRating(board: TerrariumBoard): number {
+  return Math.round(
+    board.units.reduce((sum, u) => {
+      // Guardians standing on the two front columns actually protect the line.
+      const positionMult = u.role === 'GUARDIAN' && u.x <= 1 ? 1.1 : 1;
+      return sum + (u.hp * 0.4 + u.atk * 2.2) * (1 + u.level * 0.12) * ROLE_POWER_MULT[u.role] * positionMult;
+    }, 0)
+  );
+}
+
+/**
+ * Server-authoritative idle production. Elapsed time comes only from server timestamps
+ * (now - last_synced_at), clamped to [0, 24h], so a client clock skip changes nothing.
+ */
+export function calculateOfflineYield(board: TerrariumBoard, lastSyncedAtSec: number, nowSec: number): OfflineYield {
+  const elapsed = Math.max(0, Math.min(MAX_OFFLINE_SECONDS, nowSec - lastSyncedAtSec));
+  const minutes = elapsed / 60;
+  const producers = board.units.filter((u) => u.role === 'PRODUCER');
+  const predators = board.units.filter((u) => u.role === 'PREDATOR');
+
+  const biomassPerMin = 4 + producers.reduce((sum, u) => sum + 3 * u.level, 0);
+  const sporesPerMin = 1 + producers.reduce((sum, u) => sum + 0.5 * u.level, 0);
+  const upkeepPerMin = predators.reduce((sum, u) => sum + PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN * u.level, 0);
+
+  const gross = Math.floor(minutes * biomassPerMin);
+  const upkeep = Math.min(gross, Math.floor(minutes * upkeepPerMin)); // never drives income below zero
+  return {
+    elapsedSeconds: elapsed,
+    biomassEarned: gross - upkeep,
+    sporesEarned: Math.floor(minutes * sporesPerMin),
+    biomassUpkeep: upkeep,
+  };
+}
+
+/** mulberry32 — tiny, fast, identical across JS engines. */
+export function createRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return function next(): number {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Canonical order so the result never depends on how the client serialised the array. */
+function canonicalTeam(board: TerrariumBoard): TerrariumUnit[] {
+  return board.units
+    .map((u) => ({ ...u }))
+    .sort((a, b) => a.x - b.x || a.y - b.y || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** Guardians taunt; without guardians the front-most occupied column is exposed. */
+function pickTarget(candidates: TerrariumUnit[], rng: () => number): TerrariumUnit {
+  const guardians = candidates.filter((u) => u.role === 'GUARDIAN');
+  let pool = guardians;
+  if (pool.length === 0) {
+    const frontX = Math.min(...candidates.map((u) => u.x));
+    pool = candidates.filter((u) => u.x === frontX);
+  }
+  return pool[Math.floor(rng() * pool.length)];
+}
+
+function strike(
+  tick: number,
+  side: BattleSide,
+  actor: TerrariumUnit,
+  target: TerrariumUnit,
+  rng: () => number
+): BattleLogEntry {
+  const roll = Math.max(1, Math.round(actor.atk * (0.9 + rng() * 0.25)));
+  let damage = roll;
+  let reflected = 0;
+  if (target.role === 'GUARDIAN') {
+    damage = Math.max(1, Math.round(roll * (1 - GUARDIAN_DAMAGE_REDUCTION)));
+    reflected = Math.round(damage * GUARDIAN_REFLECT_RATIO);
+  }
+  target.hp = Math.max(0, target.hp - damage);
+  actor.hp = Math.max(0, actor.hp - reflected);
+  return {
+    tick,
+    actorSide: side,
+    actorId: actor.id,
+    targetId: target.id,
+    damage,
+    targetRemainingHp: target.hp,
+    reflected,
+    actorRemainingHp: actor.hp,
+  };
+}
+
+/**
+ * Deterministic async snapshot PvP resolver shared between the server and the client's 30s replay viewer.
+ * Same boards + same seed => identical outcome and log. Inputs are never mutated (Zero-Griefing:
+ * the defender's real snapshot is untouched; only clones fight).
+ */
+export function resolveAsyncBattle(
+  attackerBoard: TerrariumBoard,
+  defenderBoard: TerrariumBoard,
+  rngSeed: number
+): AsyncBattleOutcome {
+  if (!Number.isInteger(rngSeed)) throw new Error('rngSeed must be an integer');
+  const rng = createRng(rngSeed);
+  const atkTeam = canonicalTeam(attackerBoard);
+  const defTeam = canonicalTeam(defenderBoard);
+  const alive = (team: TerrariumUnit[]) => team.filter((u) => u.hp > 0);
+  const log: BattleLogEntry[] = [];
+
+  let tick = 0;
+  while (tick < MAX_TICKS) {
+    if (alive(atkTeam).length === 0 || alive(defTeam).length === 0) break;
+    tick += 1;
+
+    for (const side of ['ATTACKER', 'DEFENDER'] as const) {
+      const actors = alive(side === 'ATTACKER' ? atkTeam : defTeam);
+      const targets = alive(side === 'ATTACKER' ? defTeam : atkTeam);
+      if (actors.length === 0 || targets.length === 0) break;
+      const actor = actors[tick % actors.length];
+      log.push(strike(tick, side, actor, pickTarget(targets, rng), rng));
+    }
+  }
+
+  const attackerSurvivors = alive(atkTeam).length;
+  const defenderSurvivors = alive(defTeam).length;
+  // A timeout or mutual wipe counts as a successful defence.
+  const winnerSide: BattleSide = attackerSurvivors > 0 && defenderSurvivors === 0 ? 'ATTACKER' : 'DEFENDER';
+  const reward = winnerSide === 'ATTACKER' ? REWARDS.win : REWARDS.loss;
+
+  return {
+    rngSeed,
+    winnerSide,
+    totalTicks: tick,
+    rewardBiomass: reward.biomass,
+    rewardSpores: reward.spores,
+    attackerSurvivors,
+    defenderSurvivors,
+    log,
+  };
+}

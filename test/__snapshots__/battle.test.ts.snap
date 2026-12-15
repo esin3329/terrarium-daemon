@@ -1,0 +1,9 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`deterministic battle engine > matches a golden snapshot so engine changes are deliberate 1`] = `
+{
+  "entries": 29,
+  "ticks": 15,
+  "winner": "ATTACKER",
+}
+`;
