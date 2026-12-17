@@ -10,6 +10,11 @@ const asset = (file: string) => readFileSync('public/' + file, 'utf8');
 const creatures = ['producer', 'predator', 'guardian'].flatMap(role =>
   [1, 2, 3].map(tier => '/assets/creatures/' + role + '_t' + tier + '.png'));
 
+const effects = {
+  '/assets/fx/fx_slash.png': 256,
+  '/assets/fx/fx_reflect.png': 256,
+  '/assets/fx/fx_spore.png': 128,
+};
 const backgrounds = ['/assets/bg/bg_moss_cave.jpg', '/assets/bg/bg_battle_arena.jpg'];
 const sounds = ['place', 'upgrade', 'attack', 'reflect', 'win', 'loss', 'claim']
   .map(name => '/assets/sfx/' + name + '.wav');
@@ -56,6 +61,13 @@ describe('installable web client', () => {
     }
   });
 
+  it.each(Object.entries(effects))('ships an RGBA PNG at %s with side length %i', (path, size) => {
+    const png = readFileSync('public' + path);
+    expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([size, size]);
+    expect(png[25]).toBe(6); // IHDR color type for RGBA
+  });
+
   it.each(creatures)('ships a 256x256 PNG at %s', path => {
     const png = readFileSync('public' + path);
     expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
@@ -75,7 +87,7 @@ describe('installable web client', () => {
     expect(wav.subarray(8, 12).toString()).toBe('WAVE');
   });
 
-  it('precaches creatures, backgrounds and sound effects during installation', async () => {
+  it('precaches creatures, backgrounds, VFX and sound effects during installation', async () => {
     const addAll = vi.fn();
     let install!: (event: { waitUntil: (promise: Promise<void>) => void }) => void;
     new Script(asset('sw.js')).runInNewContext({
@@ -87,7 +99,7 @@ describe('installable web client', () => {
       },
     });
     await new Promise<void>(resolve => install({ waitUntil: resolve }));
-    const paths = [...creatures, ...backgrounds, ...sounds, '/sfx.js'].map(path => '.' + path);
+    const paths = [...creatures, ...Object.keys(effects), ...backgrounds, ...sounds, '/sfx.js'].map(path => '.' + path);
     expect(addAll).toHaveBeenCalledWith(expect.arrayContaining(paths));
   });
 
@@ -145,7 +157,7 @@ describe('web static hosting', () => {
         expect(response.headers.get('content-type')?.split(';')[0]).toBe(type);
         expect((await response.text()).length).toBeGreaterThan(0);
       }
-      for (const path of creatures) {
+      for (const path of [...creatures, ...Object.keys(effects)]) {
         const response = await app.request(path);
         expect(response.status, path).toBe(200);
         expect(response.headers.get('content-type')?.split(';')[0]).toBe('image/png');
