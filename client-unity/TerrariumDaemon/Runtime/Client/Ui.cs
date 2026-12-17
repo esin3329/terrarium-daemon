@@ -140,10 +140,12 @@ namespace TerrariumDaemon.Client
         public Action<CellView, PointerEventData.InputButton> Clicked;
 
         Image _bg;
+        Image _sprite;
         Text _label;
         RectTransform _hpFill;
         float _size;
         Color _base;
+        bool _dead;
 
         public static CellView Create(Transform parent, int x, int y, float px, float py, float size, bool interactive)
         {
@@ -151,7 +153,11 @@ namespace TerrariumDaemon.Client
             bg.raycastTarget = interactive;
             var cell = bg.gameObject.AddComponent<CellView>();
             cell.X = x; cell.Y = y; cell._bg = bg; cell._size = size;
+            cell._sprite = Ui.Panel(bg.transform, "Creature", 2, 6, size - 4, size - 8, Color.white);
+            cell._sprite.preserveAspect = true;
+            cell._sprite.raycastTarget = false;
             cell._label = Ui.Label(bg.transform, "", 0, 3, size, size - 3, Mathf.RoundToInt(size * 0.38f), TextAnchor.MiddleCenter);
+            cell._label.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(1, -1);
             var hpBack = Ui.Panel(bg.transform, "HpBack", 2, 2, size - 4, 3, new Color(0, 0, 0, 0.5f));
             hpBack.raycastTarget = false;
             var fill = Ui.Panel(hpBack.transform, "HpFill", 0, 0, size - 4, 3, new Color(0.95f, 0.85f, 0.3f, 1f));
@@ -163,9 +169,17 @@ namespace TerrariumDaemon.Client
 
         public void Show(string role, int level, int hp, int maxHp)
         {
-            _base = Ui.RoleColor(role);
+            var rc = Ui.RoleColor(role);
+            var sprite = TerrariumAssets.CreatureSprite(role, level);
+            bool hasArt = sprite != null;
+            _sprite.sprite = sprite;
+            _sprite.enabled = hasArt;
+            _base = hasArt ? new Color(rc.r * 0.35f, rc.g * 0.35f, rc.b * 0.35f, 0.90f) : rc;
             _bg.color = _base;
-            _label.text = role == null ? "" : Ui.RoleShort(role) + level;
+            _label.rectTransform.anchoredPosition = new Vector2(hasArt ? 2 : 0, 3);
+            _label.alignment = hasArt ? TextAnchor.UpperLeft : TextAnchor.MiddleCenter;
+            _label.fontSize = hasArt ? Mathf.Clamp(Mathf.RoundToInt(_size * 0.25f), 9, 14) : Mathf.RoundToInt(_size * 0.38f);
+            _label.text = role == null ? "" : (hasArt ? "L" : Ui.RoleShort(role)) + level;
             _hpFill.parent.gameObject.SetActive(role != null && maxHp > 0);
             SetHp(hp, maxHp);
         }
@@ -174,11 +188,19 @@ namespace TerrariumDaemon.Client
         {
             float frac = maxHp > 0 ? Mathf.Clamp01((float)hp / maxHp) : 0;
             _hpFill.sizeDelta = new Vector2((_size - 4) * frac, 3);
-            if (maxHp > 0 && hp <= 0) _bg.color = new Color(0.15f, 0.15f, 0.15f, 0.7f);
+            // A living unit may be flashing until the replay calls Restore.
+            bool dead = hp <= 0 && (maxHp > 0 || _sprite.enabled);
+            if (dead || _dead) Restore(dead);
+            else _sprite.color = Color.white;
         }
 
         public void Flash(Color c) { _bg.color = c; }
-        public void Restore(bool dead) { _bg.color = dead ? new Color(0.15f, 0.15f, 0.15f, 0.7f) : _base; }
+        public void Restore(bool dead)
+        {
+            _dead = dead;
+            _bg.color = dead ? new Color(0.15f, 0.15f, 0.15f, 0.7f) : _base;
+            _sprite.color = dead ? new Color(0.35f, 0.35f, 0.35f, 0.6f) : Color.white;
+        }
 
         public void OnPointerClick(PointerEventData e) { if (Clicked != null) Clicked(this, e.button); }
     }
