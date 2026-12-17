@@ -10,6 +10,25 @@ const asset = (file: string) => readFileSync('public/' + file, 'utf8');
 const creatures = ['producer', 'predator', 'guardian'].flatMap(role =>
   [1, 2, 3].map(tier => '/assets/creatures/' + role + '_t' + tier + '.png'));
 
+const backgrounds = ['/assets/bg/bg_moss_cave.jpg', '/assets/bg/bg_battle_arena.jpg'];
+
+function jpegDimensions(jpeg: Buffer) {
+  let offset = 2; // Skip SOI, then follow segment lengths up to the first frame.
+  while (jpeg[offset] === 0xff) {
+    while (jpeg[offset] === 0xff) offset++;
+    const marker = jpeg[offset++];
+    if (marker === 0xda || marker === 0xd9) break;
+    const length = jpeg.readUInt16BE(offset);
+    if (length < 2 || offset + length > jpeg.length) throw new Error('Invalid JPEG segment');
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      if (length < 8) throw new Error('Invalid JPEG frame');
+      return [jpeg.readUInt16BE(offset + 5), jpeg.readUInt16BE(offset + 3)];
+    }
+    offset += length;
+  }
+  throw new Error('Missing JPEG frame');
+}
+
 describe('installable web client', () => {
   it('declares standalone, regular and maskable icons with matching PNG dimensions', () => {
     const manifest = JSON.parse(asset('manifest.webmanifest'));
@@ -41,7 +60,13 @@ describe('installable web client', () => {
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([256, 256]);
   });
 
-  it('precaches every creature tier during installation', async () => {
+  it.each(backgrounds)('ships a 1280x720 JPEG at %s', path => {
+    const jpeg = readFileSync('public' + path);
+    expect(jpeg.subarray(0, 3).toString('hex')).toBe('ffd8ff');
+    expect(jpegDimensions(jpeg)).toEqual([1280, 720]);
+  });
+
+  it('precaches every creature tier and background during installation', async () => {
     const addAll = vi.fn();
     let install!: (event: { waitUntil: (promise: Promise<void>) => void }) => void;
     new Script(asset('sw.js')).runInNewContext({
@@ -53,7 +78,8 @@ describe('installable web client', () => {
       },
     });
     await new Promise<void>(resolve => install({ waitUntil: resolve }));
-    expect(addAll).toHaveBeenCalledWith(expect.arrayContaining(creatures.map(path => '.' + path)));
+    const paths = [...creatures, ...backgrounds].map(path => '.' + path);
+    expect(addAll).toHaveBeenCalledWith(expect.arrayContaining(paths));
   });
 
   it('keeps scripts and styles external under the static host CSP', () => {
@@ -112,6 +138,11 @@ describe('web static hosting', () => {
         const response = await app.request(path);
         expect(response.status, path).toBe(200);
         expect(response.headers.get('content-type')?.split(';')[0]).toBe('image/png');
+      }
+      for (const path of backgrounds) {
+        const response = await app.request(path);
+        expect(response.status, path).toBe(200);
+        expect(response.headers.get('content-type')?.split(';')[0]).toBe('image/jpeg');
       }
       // Encoded separators survive URL normalization and reach the server's path guard.
       for (const path of ['/../package.json', '/..%2Fpackage.json', '/shared/..%2Fserver/app.js']) {
