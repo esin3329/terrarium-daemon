@@ -66,7 +66,15 @@ section,dialog { min-width: 0; border: 1px solid #2d513c; border-radius: 16px; b
 .feedback { padding: 10px 5px; min-height: 40px }
 #status { color: #b7e8c4 }
 .layout { display: grid; grid-template-columns: 1.52fr 1fr; gap: 16px; grid-template-rows: auto 1fr }
-.editor { grid-row: span 2 }
+.editor {
+  grid-row: span 2;
+  background: linear-gradient(165deg, rgba(11, 20, 15, 0.78), rgba(13, 25, 18, 0.72)),
+    url("assets/bg/bg_moss_cave.jpg") center / cover no-repeat;
+}
+#arena {
+  background: linear-gradient(165deg, rgba(11, 18, 14, 0.80), rgba(13, 22, 18, 0.74)),
+    url("assets/bg/bg_battle_arena.jpg") center / cover no-repeat;
+}
 .heading { border-bottom: 1px solid #2c4937; padding-bottom: 12px; min-height: 44px }
 .heading button,.row button,.tabs button,.controls > * { font-size: 13px; padding: 5px 11px }
 #tools,.tabs { margin: 14px 0 }
@@ -183,7 +191,10 @@ dialog::backdrop { background: #030806bd }
 .compact header { display: flex; justify-content: space-between; margin: 0 0 4px }
 .compact .layout { grid-template-columns: 180px 320px 1fr; grid-template-rows: auto; gap: 6px }
 .compact .editor { grid-row: auto }
-.compact section { padding: 6px; border-radius: 8px }
+.compact section,.compact #arena {
+  padding: 6px; border-radius: 8px;
+  background: linear-gradient(165deg,#15291e,#111c16 48%);
+}
 .compact .grid { gap: 2px }
 .compact .cell { aspect-ratio: 1 }
 .compact .cell small { display: none }

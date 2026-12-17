@@ -173,6 +173,25 @@ namespace TerrariumDaemon.Client
 
         // ---------------- UI ----------------
 
+        static void ApplyPanelBackground(Transform panel, string bgName)
+        {
+            var bg = TerrariumAssets.BackgroundSprite(bgName);
+            if (bg == null) return;
+
+            var background = new GameObject("Background", typeof(RectTransform), typeof(Image));
+            var rect = (RectTransform)background.transform;
+            rect.SetParent(panel, false);
+            rect.SetAsFirstSibling();
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = rect.offsetMax = Vector2.zero;
+
+            var image = background.GetComponent<Image>();
+            image.raycastTarget = false;
+            image.sprite = bg;
+            image.color = new Color(0.70f, 0.78f, 0.72f, 0.38f);
+        }
+
         void BuildUi()
         {
             Ui.EnsureEventSystem();
@@ -190,6 +209,7 @@ namespace TerrariumDaemon.Client
             const float cell = 30, gap = 3;
             float gw = BoardGrid.Width(cell, gap), gh = BoardGrid.Height(cell, gap);
             var mine = Ui.Panel(root, "MyTerrarium", 8, 4, gw + 16, RefH - 8, Ui.PanelBg).transform;
+            ApplyPanelBackground(mine, "bg_moss_cave");
             Ui.Label(mine, "내 테라리움  (좌클릭: 역할 · 우클릭: 레벨)", 8, RefH - 26, gw, 16, 11);
             _myGrid = new BoardGrid(mine, 8, 8, cell, gap, true, false, OnCellClicked);
 
@@ -197,6 +217,7 @@ namespace TerrariumDaemon.Client
             float arenaX = gw + 32;
             float arenaW = BoardGrid.Width(24, 2) * 2 + 40 + 16;
             var arena = Ui.Panel(root, "Replay", arenaX, 4, arenaW, RefH - 8, Ui.PanelBg).transform;
+            ApplyPanelBackground(arena, "bg_battle_arena");
             _replay = gameObject.AddComponent<ReplayPlayer>();
             _replay.Build(arena, 8, 6);
 

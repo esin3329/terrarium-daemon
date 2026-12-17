@@ -15,6 +15,12 @@ namespace TerrariumDaemon.Client
             return LoadSpriteResource("TerrariumDaemon/Creatures/" + role.ToLowerInvariant() + "_t" + TierForLevel(level));
         }
 
+        public static Sprite BackgroundSprite(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            return LoadSpriteResource("TerrariumDaemon/Bg/" + name);
+        }
+
         internal static Sprite LoadSpriteResource(string resourcePath)
         {
             if (Sprites.TryGetValue(resourcePath, out var cached) && cached != null) return cached;
