@@ -14,6 +14,8 @@
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" class="symbols">
+  <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
+  <symbol id="muted" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6"/></symbol>
   <symbol id="leaf" viewBox="0 0 24 24"><path d="M12 22v-7Q1 15 2 5q10 0 10 10 0-12 10-13 1 11-10 13"/></symbol>
   <symbol id="dots" viewBox="0 0 24 24"><circle cx="8" cy="8" r="5"/><circle cx="17" cy="15" r="4"/><circle cx="6" cy="19" r="2"/><circle cx="19" cy="4" r="1.5"/></symbol>
   <symbol id="bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 10-13h-8z"/></symbol>
@@ -28,7 +30,8 @@
   <header>
     <div class="line identity"><span id="connection"></span><span id="guest">게스트</span></div>
     <h1><img src="favicon.svg" alt="">테라리움 데몬<small>TERRARIUM DAEMON</small></h1>
-    <div class="line"><button id="compact" aria-pressed="false"><svg><use href="#screen"/></svg>컴팩트 바</button>
+    <div class="line"><button id="mute" aria-pressed="false" aria-label="효과음 음소거"><svg><use href="#volume"/></svg>효과음</button>
+      <button id="compact" aria-pressed="false"><svg><use href="#screen"/></svg>컴팩트 바</button>
       <button id="install"><svg><use href="#download"/></svg>앱 설치</button></div>
   </header>
   <section class="hud" aria-label="자원과 행동">

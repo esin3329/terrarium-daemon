@@ -11,6 +11,8 @@ const creatures = ['producer', 'predator', 'guardian'].flatMap(role =>
   [1, 2, 3].map(tier => '/assets/creatures/' + role + '_t' + tier + '.png'));
 
 const backgrounds = ['/assets/bg/bg_moss_cave.jpg', '/assets/bg/bg_battle_arena.jpg'];
+const sounds = ['place', 'upgrade', 'attack', 'reflect', 'win', 'loss', 'claim']
+  .map(name => '/assets/sfx/' + name + '.wav');
 
 function jpegDimensions(jpeg: Buffer) {
   let offset = 2; // Skip SOI, then follow segment lengths up to the first frame.
@@ -66,7 +68,14 @@ describe('installable web client', () => {
     expect(jpegDimensions(jpeg)).toEqual([1280, 720]);
   });
 
-  it('precaches every creature tier and background during installation', async () => {
+  it.each(sounds)('ships a WAV at %s', path => {
+    const wav = readFileSync('public' + path);
+    expect(wav.length).toBeGreaterThan(1024);
+    expect(wav.subarray(0, 4).toString()).toBe('RIFF');
+    expect(wav.subarray(8, 12).toString()).toBe('WAVE');
+  });
+
+  it('precaches creatures, backgrounds and sound effects during installation', async () => {
     const addAll = vi.fn();
     let install!: (event: { waitUntil: (promise: Promise<void>) => void }) => void;
     new Script(asset('sw.js')).runInNewContext({
@@ -78,7 +87,7 @@ describe('installable web client', () => {
       },
     });
     await new Promise<void>(resolve => install({ waitUntil: resolve }));
-    const paths = [...creatures, ...backgrounds].map(path => '.' + path);
+    const paths = [...creatures, ...backgrounds, ...sounds, '/sfx.js'].map(path => '.' + path);
     expect(addAll).toHaveBeenCalledWith(expect.arrayContaining(paths));
   });
 
@@ -88,6 +97,7 @@ describe('installable web client', () => {
     expect(html.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi))
       .toEqual(['<script type="module" src="app.js"></script>']);
     expect(asset('app.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
+    expect(asset('sfx.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
   });
 
   it('bypasses API, health, cross-origin and non-GET requests before respondWith', () => {
@@ -128,6 +138,7 @@ describe('web static hosting', () => {
         '/': 'text/html', '/app.js': 'text/javascript', '/style.css': 'text/css',
         '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript',
         '/shared/battle.js': 'text/javascript', '/shared/units.js': 'text/javascript',
+        '/sfx.js': 'text/javascript', '/assets/sfx/place.wav': 'audio/wav',
       })) {
         const response = await app.request(path);
         expect(response.status, path).toBe(200);

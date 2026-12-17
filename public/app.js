@@ -5,6 +5,8 @@ import {
 import {
   createStarterBoard, createUnit, getBoardCost, hydrateBoard, MAX_UNIT_LEVEL, STARTER_BUDGET,
 } from './shared/units.js';
+import { isMuted, toggleMuted, playSfx } from './sfx.js';
+
 const $ = id => document.getElementById(id);
 const names = { PRODUCER: '생산자', PREDATOR: '포식자', GUARDIAN: '수호자' };
 const roles = Object.keys(names);
@@ -157,7 +159,7 @@ function scheduleSync() {
   }, 2000);
 }
 
-function change(next) {
+function change(next, sound = 'place') {
   if (busy) return;
   if (validateBoard(next).length) {
     status('최소 한 유닛을 남겨 주세요.');
@@ -166,6 +168,7 @@ function change(next) {
   }
   board = next;
   boardRevision++;
+  playSfx(sound);
   save('board', JSON.stringify(board));
   renderBoard();
   status('배치 변경됨 · 2초 후 자동 동기화');
@@ -185,7 +188,8 @@ function edit(i, action) {
   else role = undefined;
   const units = board.units.filter(u => u !== old);
   if (role) units.push(createUnit(role, level, i % GRID_COLS, Math.floor(i / GRID_COLS)));
-  change({ ...board, units });
+  if (old && old.role === role && old.level === level) return renderBoard();
+  change({ ...board, units }, action === 1 && level > old.level ? 'upgrade' : 'place');
 }
 
 for (let i = 0; i < GRID_COLS * GRID_ROWS; i++) {
@@ -333,6 +337,7 @@ async function claim(battles) {
       totals = result.totals;
       persistSnapshot();
       received++;
+      if (received === 1) playSfx('claim');
     } catch (e) {
       if (e.status !== 409 || e.error !== 'ALREADY_CLAIMED_OR_NOT_FOUND') throw e;
       stale = true;
@@ -424,8 +429,13 @@ function play(battle) {
   let index = 0;
 
   function advance(end) {
+    const startIndex = index;
     while (index < end) {
       const step = steps[index++];
+      if (end - startIndex <= 2) {
+        playSfx('attack');
+        if (step.reflected > 0) playSfx('reflect');
+      }
       const attacking = step.actorSide === 'ATTACKER';
       const actor = (attacking ? attack : defense).get(step.actorId);
       const target = (attacking ? defense : attack).get(step.targetId);
@@ -442,6 +452,10 @@ function play(battle) {
     }
     $('timeline').value = index;
     if (index === steps.length) {
+      const viewerWon = battle.attackerId === userId ? outcome.winnerSide === 'ATTACKER'
+        : battle.defenderId === userId ? outcome.winnerSide === 'DEFENDER'
+        : outcome.winnerSide === 'ATTACKER';
+      playSfx(viewerWon ? 'win' : 'loss');
       log.append(node('b', `${outcome.winnerSide === 'ATTACKER' ? '공격' : '방어'} 진영 승리 · ${outcome.totalTicks}턴`));
       $('skip').disabled = true;
     }
@@ -471,6 +485,20 @@ $('inbox').addEventListener('click', () => run(async () => {
 $('all').addEventListener('click', () => run(() => claim(inbox.unclaimedBattles)));
 $('rewards').addEventListener('click', () => { rewards = true; renderInbox(); });
 $('defenses').addEventListener('click', () => { rewards = false; renderInbox(); });
+function syncMuteButton() {
+  const button = $('mute');
+  const muted = isMuted();
+  button.setAttribute('aria-pressed', String(muted));
+  button.querySelector('use').setAttribute('href', muted ? '#muted' : '#volume');
+  button.lastChild.textContent = muted ? '음소거' : '효과음';
+}
+
+syncMuteButton();
+$('mute').addEventListener('click', () => {
+  toggleMuted();
+  syncMuteButton();
+});
+
 $('compact').addEventListener('click', () => {
   const compact = document.body.classList.toggle('compact');
   $('compact').setAttribute('aria-pressed', String(compact));
