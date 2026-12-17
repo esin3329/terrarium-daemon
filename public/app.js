@@ -20,6 +20,16 @@ function node(tag, text, className) {
   return el;
 }
 
+const tierOf = level => (level >= 8 ? 3 : level >= 4 ? 2 : 1);
+
+function creatureSprite(role, level) {
+  const img = node('img', undefined, 'sprite');
+  img.alt = '';
+  img.decoding = 'async';
+  img.src = `assets/creatures/${role.toLowerCase()}_t${tierOf(level)}.png`;
+  return img;
+}
+
 function sprite(role) {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
@@ -108,13 +118,17 @@ function drawCell(cell, unit, front, active = false) {
   cell.className = 'cell';
   cell.classList.toggle('front', front);
   cell.classList.toggle('selected', active);
-  if (!unit) return;
+  if (!unit) {
+    delete cell.dataset.tier;
+    return;
+  }
+  cell.dataset.tier = String(tierOf(unit.level));
   cell.classList.add(unit.role);
   const bar = node('progress', undefined, 'hp-bar');
   bar.max = bar.value = unit.hp;
   bar.setAttribute('aria-label', 'HP');
   const label = unit.role === 'GUARDIAN' ? '방' : names[unit.role][0];
-  cell.append(sprite(unit.role), node('small', `${label} Lv.${unit.level}`), bar);
+  cell.append(creatureSprite(unit.role, unit.level), node('small', `${label} Lv.${unit.level}`), bar);
 }
 
 const unitAt = i => board.units.find(u => u.y * GRID_COLS + u.x === i);
@@ -129,7 +143,7 @@ function renderBoard() {
   const u = unitAt(selected);
   $('unit').replaceChildren();
   if (u) {
-    $('unit').append(sprite(u.role), node('b', `${names[u.role]} Lv.${u.level}`),
+    $('unit').append(creatureSprite(u.role, u.level), node('b', `${names[u.role]} Lv.${u.level}`),
       node('small', `HP ${u.hp} · ATK ${u.atk}`));
   } else $('unit').textContent = '빈칸';
   hud();

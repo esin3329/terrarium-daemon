@@ -1,8 +1,17 @@
-const CACHE = 'terrarium-daemon-v1';
+const CACHE = 'terrarium-daemon-v2';
 const SHELL = [
   './', './index.html', './style.css', './app.js', './manifest.webmanifest', './favicon.svg',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png', './shared/battle.js', './shared/units.js',
+  './assets/creatures/producer_t1.png',
+  './assets/creatures/producer_t2.png',
+  './assets/creatures/producer_t3.png',
+  './assets/creatures/predator_t1.png',
+  './assets/creatures/predator_t2.png',
+  './assets/creatures/predator_t3.png',
+  './assets/creatures/guardian_t1.png',
+  './assets/creatures/guardian_t2.png',
+  './assets/creatures/guardian_t3.png',
 ];
 
 self.addEventListener('install', (event) => {

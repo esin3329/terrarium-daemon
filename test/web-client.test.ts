@@ -7,6 +7,9 @@ import { TerrariumDb } from '../src/server/db.js';
 
 const asset = (file: string) => readFileSync('public/' + file, 'utf8');
 
+const creatures = ['producer', 'predator', 'guardian'].flatMap(role =>
+  [1, 2, 3].map(tier => '/assets/creatures/' + role + '_t' + tier + '.png'));
+
 describe('installable web client', () => {
   it('declares standalone, regular and maskable icons with matching PNG dimensions', () => {
     const manifest = JSON.parse(asset('manifest.webmanifest'));
@@ -30,6 +33,27 @@ describe('installable web client', () => {
         }));
       }
     }
+  });
+
+  it.each(creatures)('ships a 256x256 PNG at %s', path => {
+    const png = readFileSync('public' + path);
+    expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([256, 256]);
+  });
+
+  it('precaches every creature tier during installation', async () => {
+    const addAll = vi.fn();
+    let install!: (event: { waitUntil: (promise: Promise<void>) => void }) => void;
+    new Script(asset('sw.js')).runInNewContext({
+      caches: { open: async () => ({ addAll }) },
+      self: {
+        addEventListener(name: string, handler: typeof install) {
+          if (name === 'install') install = handler;
+        },
+      },
+    });
+    await new Promise<void>(resolve => install({ waitUntil: resolve }));
+    expect(addAll).toHaveBeenCalledWith(expect.arrayContaining(creatures.map(path => '.' + path)));
   });
 
   it('keeps scripts and styles external under the static host CSP', () => {
@@ -83,6 +107,11 @@ describe('web static hosting', () => {
         expect(response.status, path).toBe(200);
         expect(response.headers.get('content-type')?.split(';')[0]).toBe(type);
         expect((await response.text()).length).toBeGreaterThan(0);
+      }
+      for (const path of creatures) {
+        const response = await app.request(path);
+        expect(response.status, path).toBe(200);
+        expect(response.headers.get('content-type')?.split(';')[0]).toBe('image/png');
       }
       // Encoded separators survive URL normalization and reach the server's path guard.
       for (const path of ['/../package.json', '/..%2Fpackage.json', '/shared/..%2Fserver/app.js']) {

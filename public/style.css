@@ -85,10 +85,17 @@ section,dialog { min-width: 0; border: 1px solid #2d513c; border-radius: 16px; b
 .PREDATOR,.warning { color: var(--red) !important }
 .GUARDIAN { color: var(--blue) }
 .cell:not(:empty) { background: radial-gradient(ellipse at center, color-mix(in srgb,currentColor 22%,#0b120e),#0e1913); border-color: color-mix(in srgb,currentColor 55%,#102018) }
+.cell[data-tier="2"] { box-shadow: inset 0 0 14px color-mix(in srgb,currentColor 30%,transparent) }
+.cell[data-tier="3"] {
+  border-color: color-mix(in srgb,currentColor 65%,#ffdb80);
+  box-shadow: inset 0 0 16px color-mix(in srgb,currentColor 35%,transparent), 0 0 7px #ffd47855;
+}
 .cell.selected { outline: 2px solid #caffaf; outline-offset: 1px; box-shadow: 0 0 12px #afff8340 }
-.sprite { stroke: none; width: 70%; height: 68%; filter: drop-shadow(0 2px 3px #0006) }
-.cell .sprite { position: absolute; bottom: 11% }
-.cell small { position: absolute; top: 3%; left: 7%; font-size: 11px; color: currentColor }
+.sprite { object-fit: contain; pointer-events: none; user-select: none; stroke: none; width: 70%; height: 68%; filter: drop-shadow(0 2px 3px #0006) }
+.cell .sprite { position: absolute; width: 96%; height: 86%; bottom: 11% }
+.cell small { position: absolute; top: 3%; left: 4%; font-size: 11px; color: currentColor;
+  z-index: 2; padding: 1px 4px; border-radius: 8px; background: #07100dcc; text-shadow: 0 1px 2px #000;
+}
 progress { display: block; border: 0; border-radius: 9px; overflow: hidden; appearance: none; background: #293e32; color: var(--green) }
 progress::-webkit-progress-bar { background: #293e32 }
 progress::-webkit-progress-value { background: currentColor; border-radius: 9px }
@@ -100,12 +107,12 @@ progress::-moz-progress-bar { background: currentColor }
 .inspect small,.row small { display: block; margin-top: 3px }
 .inspect > div:last-child { text-align: right; font-size: 13px }
 #unit { white-space: nowrap }
-#unit .sprite { float: left; width: 50px; height: 46px; margin-right: 12px }
+#unit .sprite { float: left; width: 54px; height: 54px; margin-right: 12px }
 .fight { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center; text-align: center; color: #cae4d5; font-size: 12px; margin-top: 14px }
 .fight .grid { gap: 3px; margin-top: 7px }
 .fight .cell { border-radius: 4px; aspect-ratio: 1 }
 .fight small { display: none }
-.fight .sprite { width: 95%; height: 88% }
+.fight .sprite { width: 98%; height: 84%; bottom: 15% }
 .fight .hp-bar { height: 9% }
 em { font: italic 800 19px Georgia,serif; margin-top: 20px; color: #f4f8b5 }
 .dead { opacity: .25; filter: grayscale(1) }
