@@ -7,6 +7,17 @@ import { TerrariumDb } from '../src/server/db.js';
 
 const asset = (file: string) => readFileSync('public/' + file, 'utf8');
 
+const screenshots = [
+  {
+    src: './screenshots/desktop-wide.png', sizes: '1280x720', type: 'image/png',
+    form_factor: 'wide', label: '테라리움 배치 보드와 비동기 전투 리플레이',
+  },
+  {
+    src: './screenshots/mobile-narrow.png', sizes: '540x960', type: 'image/png',
+    form_factor: 'narrow', label: '모바일 테라리움 편집 화면',
+  },
+];
+
 const creatures = ['producer', 'predator', 'guardian'].flatMap(role =>
   [1, 2, 3].map(tier => '/assets/creatures/' + role + '_t' + tier + '.png'));
 
@@ -37,6 +48,35 @@ function jpegDimensions(jpeg: Buffer) {
 }
 
 describe('installable web client', () => {
+  it('declares the desktop and mobile install screenshots', () => {
+    expect(JSON.parse(asset('manifest.webmanifest')).screenshots).toEqual(screenshots);
+  });
+
+  it('ships a 1200x630 Open Graph JPEG under 300 KiB', () => {
+    const jpeg = readFileSync('public/og-image.jpg');
+    expect(jpeg.subarray(0, 3).toString('hex')).toBe('ffd8ff');
+    expect(jpegDimensions(jpeg)).toEqual([1200, 630]);
+    expect(jpeg.length).toBeLessThan(300 * 1024);
+  });
+
+  it.each(screenshots)('ships $src as a $sizes PNG', ({ src, sizes }) => {
+    const png = readFileSync('public/' + src);
+    expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect(png.toString('ascii', 12, 16)).toBe('IHDR');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)].join('x')).toBe(sizes);
+  });
+
+  it('declares the deployed Open Graph and large Twitter card', () => {
+    const html = asset('index.html');
+    const image = 'https://terrarium-daemon.qlqlf2226.workers.dev/og-image.jpg';
+    expect(html).toContain('<meta property="og:image:type" content="image/jpeg">');
+    expect(html).toContain('<meta property="og:title" content="테라리움 데몬 · Terrarium Daemon">');
+    expect(html).toContain('<meta property="og:description" content="작은 생태계에 유닛을 배치하고 다른 테라리움에 침공하세요.">');
+    expect(html).toContain(`<meta property="og:image" content="${image}">`);
+    expect(html).toContain('<meta name="twitter:card" content="summary_large_image">');
+    expect(html).toContain(`<meta name="twitter:image" content="${image}">`);
+  });
+
   it('declares standalone, regular and maskable icons with matching PNG dimensions', () => {
     const manifest = JSON.parse(asset('manifest.webmanifest'));
     expect(manifest).toMatchObject({
@@ -157,12 +197,13 @@ describe('web static hosting', () => {
         expect(response.headers.get('content-type')?.split(';')[0]).toBe(type);
         expect((await response.text()).length).toBeGreaterThan(0);
       }
-      for (const path of [...creatures, ...Object.keys(effects)]) {
+      const screenshotPaths = screenshots.map(({ src }) => src.slice(1));
+      for (const path of [...creatures, ...Object.keys(effects), ...screenshotPaths]) {
         const response = await app.request(path);
         expect(response.status, path).toBe(200);
         expect(response.headers.get('content-type')?.split(';')[0]).toBe('image/png');
       }
-      for (const path of backgrounds) {
+      for (const path of [...backgrounds, '/og-image.jpg']) {
         const response = await app.request(path);
         expect(response.status, path).toBe(200);
         expect(response.headers.get('content-type')?.split(';')[0]).toBe('image/jpeg');
