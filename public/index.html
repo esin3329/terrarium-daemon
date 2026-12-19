@@ -51,7 +51,17 @@
         <button aria-pressed="false">레벨 +1</button><button aria-pressed="false">레벨 -1</button><button aria-pressed="false">지우기</button>
       </div>
       <div class="line hint"><span>전열 · 방어 +10%</span><span>좌클릭으로 편집 · 우클릭으로 레벨 순환</span></div>
-      <div id="board" class="grid"></div>
+      <div class="board-stage">
+        <div id="board" class="grid"></div>
+        <div class="spores" aria-hidden="true">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+        </div>
+      </div>
       <div class="line legend"><span class="PRODUCER">생 · 생산자</span><span class="PREDATOR">포 · 포식자</span><span class="GUARDIAN">방 · 수호자</span></div>
       <div class="inspect line"><div id="unit"></div><div><b id="cost"></b><small id="afford"></small></div></div>
     </section>

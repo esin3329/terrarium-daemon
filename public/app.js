@@ -410,6 +410,23 @@ function clearReplay() {
   $('again').onclick = $('skip').onclick = null;
 }
 
+function spawnFx(cell, kind, text) {
+  for (const old of cell.querySelectorAll('.fx-overlay,.dmg-pop')) old.remove();
+  const overlay = node('img', undefined, 'fx-overlay fx-' + kind);
+  overlay.src = 'assets/fx/fx_' + kind + '.png';
+  overlay.alt = '';
+  const popup = node('span', text, kind === 'reflect' ? 'dmg-pop reflect-pop' : 'dmg-pop');
+  for (const el of [overlay, popup]) {
+    el.setAttribute('aria-hidden', 'true');
+    const fallback = setTimeout(() => el.remove(), 700);
+    el.addEventListener('animationend', () => {
+      clearTimeout(fallback);
+      el.remove();
+    }, { once: true });
+    cell.append(el);
+  }
+}
+
 function play(battle) {
   clearReplay();
   const { attackerBoard, defenderBoard, rngSeed } = battle;
@@ -428,17 +445,22 @@ function play(battle) {
   let previous = performance.now();
   let index = 0;
 
-  function advance(end) {
+  function advance(end, skipping = false) {
     const startIndex = index;
+    const animated = !skipping && end - startIndex <= 2;
     while (index < end) {
       const step = steps[index++];
-      if (end - startIndex <= 2) {
-        playSfx('attack');
-        if (step.reflected > 0) playSfx('reflect');
-      }
       const attacking = step.actorSide === 'ATTACKER';
       const actor = (attacking ? attack : defense).get(step.actorId);
       const target = (attacking ? defense : attack).get(step.targetId);
+      if (animated) {
+        playSfx('attack');
+        spawnFx(target.cell, 'slash', '-' + step.damage);
+        if (step.reflected > 0) {
+          playSfx('reflect');
+          spawnFx(actor.cell, 'reflect', '반사 -' + step.reflected);
+        }
+      }
       for (const el of $('arena').querySelectorAll('.actor,.target')) el.classList.remove('actor', 'target');
       actor.cell.classList.add('actor');
       target.cell.classList.add('target');
@@ -469,7 +491,7 @@ function play(battle) {
     if (end > index) advance(end);
     if (index < steps.length) frame = requestAnimationFrame(animate);
   }
-  $('skip').onclick = () => { cancelAnimationFrame(frame); advance(steps.length); };
+  $('skip').onclick = () => { cancelAnimationFrame(frame); advance(steps.length, true); };
   $('again').onclick = () => play(battle);
   frame = requestAnimationFrame(animate);
   $('arena').scrollIntoView({ block: 'nearest' });

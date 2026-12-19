@@ -1,5 +1,6 @@
-const CACHE = 'terrarium-daemon-v4';
+const CACHE = 'terrarium-daemon-v5';
 const SHELL = [
+  './assets/fx/fx_slash.png', './assets/fx/fx_reflect.png', './assets/fx/fx_spore.png',
   './sfx.js', './assets/sfx/place.wav', './assets/sfx/upgrade.wav',
   './assets/sfx/attack.wav', './assets/sfx/reflect.wav', './assets/sfx/win.wav',
   './assets/sfx/loss.wav', './assets/sfx/claim.wav',
