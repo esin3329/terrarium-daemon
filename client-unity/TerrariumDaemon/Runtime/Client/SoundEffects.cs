@@ -3,7 +3,6 @@ using UnityEngine;
 
 namespace TerrariumDaemon.Client
 {
-    [DefaultExecutionOrder(-10)] // Load mute state before TerrariumApp builds the UI.
     public class SoundEffects : MonoBehaviour
     {
         const string PrefMuted = "td.muted";

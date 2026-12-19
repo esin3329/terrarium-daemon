@@ -61,7 +61,7 @@ namespace TerrariumDaemon.Client
             _board = LoadBoard();
 
             SetupCamera();
-            _sfx = GetComponent<SoundEffects>() ?? gameObject.AddComponent<SoundEffects>();
+            if (!TryGetComponent(out _sfx)) _sfx = gameObject.AddComponent<SoundEffects>();
             if (GetComponent<DesktopOverlayWindow>() == null) gameObject.AddComponent<DesktopOverlayWindow>();
             BuildUi();
         }
@@ -273,13 +273,13 @@ namespace TerrariumDaemon.Client
                 int level = existing != null ? existing.level : 1;
                 _board.units.Remove(existing);
                 if (next < Roles.All.Length) _board.units.Add(UnitTemplates.Create(Roles.All[next], level, cell.X, cell.Y));
-                _sfx?.Play("place");
+                if (_sfx != null) _sfx.Play("place");
             }
             else if (button == PointerEventData.InputButton.Right && existing != null)
             {
                 int level = existing.level % UnitTemplates.MaxLevel + 1;
                 _board.units[_board.units.IndexOf(existing)] = UnitTemplates.Create(existing.role, level, cell.X, cell.Y);
-                _sfx?.Play("upgrade");
+                if (_sfx != null) _sfx.Play("upgrade");
             }
             else return;
 
@@ -471,7 +471,7 @@ namespace TerrariumDaemon.Client
         Task Claim(BattleReplay b) => Guard("보상 수령", async () =>
         {
             await ClaimReward(b);
-            _sfx?.Play("claim");
+            if (_sfx != null) _sfx.Play("claim");
             await LoadInbox();
         });
 
@@ -496,7 +496,7 @@ namespace TerrariumDaemon.Client
             finally
             {
                 // Both claimed and stale rows are resolved, even when the refresh fails.
-                if (claimed > 0) _sfx?.Play("claim");
+                if (claimed > 0 && _sfx != null) _sfx.Play("claim");
                 rewards.RemoveRange(0, claimed + skipped);
                 try { await LoadInbox(); }
                 catch (ApiException e)

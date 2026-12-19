@@ -62,8 +62,8 @@ namespace TerrariumDaemon.Client
             for (int i = 0; i < o.log.Count; i++)
             {
                 var e = o.log[i];
-                Sfx?.Play("attack", 0.75f);
-                if (e.reflected > 0) Sfx?.Play("reflect", 0.85f);
+                if (Sfx != null) Sfx.Play("attack", 0.75f);
+                if (e.reflected > 0 && Sfx != null) Sfx.Play("reflect", 0.85f);
                 bool atk = e.actorSide == Sides.Attacker;
                 var actorGrid = atk ? _attacker : _defender;
                 var targetGrid = atk ? _defender : _attacker;
@@ -86,7 +86,7 @@ namespace TerrariumDaemon.Client
 
             bool won = o.winnerSide == Sides.Attacker;
             bool viewerWon = viewerIsAttacker ? won : o.winnerSide == Sides.Defender;
-            Sfx?.Play(viewerWon ? "win" : "loss");
+            if (Sfx != null) Sfx.Play(viewerWon ? "win" : "loss");
             _line.text = (won ? "침공 성공" : "방어 성공") + "  ·  보상 바이오매스 " + o.rewardBiomass + " / 포자 " + o.rewardSpores +
                          (expectedWinner != null && expectedWinner != o.winnerSide ? "  ·  ⚠ 서버 결과와 다름" : "");
             _running = null;
