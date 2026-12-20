@@ -209,6 +209,7 @@ describe('web static hosting', () => {
         '/': 'text/html', '/app.js': 'text/javascript', '/style.css': 'text/css',
         '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript',
         '/shared/battle.js': 'text/javascript', '/shared/units.js': 'text/javascript',
+        '/shared/report.js': 'text/javascript',
         '/sfx.js': 'text/javascript', '/assets/sfx/place.wav': 'audio/wav',
       })) {
         const response = await app.request(path);
