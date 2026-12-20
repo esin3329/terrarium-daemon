@@ -137,6 +137,18 @@ progress::-moz-progress-bar { background: currentColor }
 .inspect small,.row small { display: block; margin-top: 3px }
 .inspect > div:last-child { text-align: right; font-size: 13px }
 #unit { white-space: nowrap }
+#verdict,#receipt {
+  margin-top: 12px; padding: 10px 14px; border: 1px solid #427e5b; border-radius: 10px;
+  background: linear-gradient(105deg,#143d2a,#102018); color: #9ff6b9;
+}
+#verdict strong { font-size: 19px; margin-right: 12px }
+#verdict.loss { color: #ffc4b8; border-color: #924e44; background: linear-gradient(105deg,#482521,#211918) }
+#receipt { margin: 0 0 10px; color: #ffe09b; background: #302917; border-color: #816327 }
+#receipt strong { display: block; font-size: 13px }
+@media (prefers-reduced-motion: no-preference) {
+  #verdict,#receipt { animation: reveal .32s ease-out }
+  @keyframes reveal { from { opacity: 0; transform: translateY(6px) } }
+}
 #report { margin-top: 12px; font-size: 13px }
 #report summary { cursor: pointer; color: var(--green); padding: 6px 0 }
 #stats { max-height: 300px; overflow: auto }

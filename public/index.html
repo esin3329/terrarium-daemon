@@ -91,6 +91,7 @@
         <button id="again" disabled>다시 보기</button><button id="skip" disabled>건너뛰기</button>
       </div>
       <div id="log" tabindex="0" aria-label="전투 기록">침공하거나 우편함에서 전투를 선택하세요.</div>
+      <div id="verdict" role="status" hidden></div>
       <details id="report" hidden>
         <summary>전투 분석</summary>
         <div id="stats"></div>
@@ -99,6 +100,7 @@
     <section id="mailbox">
       <div class="line heading"><h2><svg><use href="#mail"/></svg>우편함</h2><button id="all" hidden>모두 받기</button></div>
       <div class="line tabs"><button id="rewards" aria-pressed="true">보상 (0)</button><button id="defenses" aria-pressed="false">방어 (0)</button></div>
+      <div id="receipt" role="status" hidden></div>
       <div id="rows"></div>
     </section>
   </div>
