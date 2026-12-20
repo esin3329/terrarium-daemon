@@ -137,6 +137,14 @@ progress::-moz-progress-bar { background: currentColor }
 .inspect small,.row small { display: block; margin-top: 3px }
 .inspect > div:last-child { text-align: right; font-size: 13px }
 #unit { white-space: nowrap }
+#report { margin-top: 12px; font-size: 13px }
+#report summary { cursor: pointer; color: var(--green); padding: 6px 0 }
+#stats { max-height: 300px; overflow: auto }
+#stats table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums }
+#stats caption { color: var(--gold); text-align: left; padding: 10px 0 4px }
+#stats th,#stats td { padding: 5px 2px; border-bottom: 1px solid var(--line); text-align: right }
+#stats th:first-child { text-align: left }
+#stats thead { color: var(--muted) }
 #preview { min-height: 2.8em; margin-top: 8px; font-size: 13px; color: #b7e8c4 }
 #preview.warning,#afford.warning { color: #ffba91 }
 .compact #preview { display: none }
