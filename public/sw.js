@@ -1,4 +1,4 @@
-const CACHE = 'terrarium-daemon-v6';
+const CACHE = 'terrarium-daemon-v7';
 const SHELL = [
   './assets/fx/fx_slash.png', './assets/fx/fx_reflect.png', './assets/fx/fx_spore.png',
   './sfx.js', './assets/sfx/place.wav', './assets/sfx/upgrade.wav',
@@ -36,7 +36,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin ||
+  if (request.method !== 'GET' || request.headers.has('range') || url.origin !== self.location.origin ||
       url.pathname === '/api' || url.pathname.startsWith('/api/') || url.pathname === '/health') {
     return;
   }

@@ -174,6 +174,25 @@ describe('installable web client', () => {
     events.fetch({ request: new Request(origin + '/app.js'), respondWith });
     expect(respondWith).toHaveBeenCalledOnce();
   });
+
+  it('lets the browser handle byte range requests without serving a full cached response', () => {
+    const origin = 'https://example.test';
+    const events: Record<string, (event: unknown) => void> = {};
+    const fetch = vi.fn();
+    new Script(asset('sw.js')).runInNewContext({
+      URL, fetch, self: {
+        location: { origin },
+        addEventListener(name: string, handler: (event: unknown) => void) { events[name] = handler; },
+      },
+    });
+    const respondWith = vi.fn();
+    events.fetch({
+      request: new Request(origin + '/assets/sfx/place.wav', { headers: { Range: 'bytes=0-9' } }),
+      respondWith,
+    });
+    expect(respondWith).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });
 
 describe('web static hosting', () => {
