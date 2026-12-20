@@ -1,5 +1,5 @@
 import {
-  calculateOfflineYield, estimateOfflineYield, computePowerRating, ENGINE_VERSION, GRID_COLS, GRID_ROWS, MAX_OFFLINE_SECONDS,
+  calculateOfflineYield, estimateOfflineYield, idleClockOrigin, computePowerRating, ENGINE_VERSION, GRID_COLS, GRID_ROWS, MAX_OFFLINE_SECONDS,
   PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN, resolveAsyncBattle, validateBoard,
 } from './shared/battle.js';
 import {
@@ -438,13 +438,16 @@ async function sync() {
   clearTimeout(editTimer);
   if (validateBoard(board).length) throw new Error('INVALID_BOARD');
   const revision = boardRevision;
+  const started = performance.now();
   const result = await request('terrarium/sync', { board });
   const receivedAtMs = Date.now();
+  const idleOriginMs = idleClockOrigin(receivedAtMs, performance.now() - started, result.syncedAt, result.syncedAtMs);
   updateCooldown(result.raidCooldownSeconds);
   syncedRevision = revision;
   totals = result.totals;
-  snapshot = { userId, board: result.board, syncedAt: result.syncedAt, receivedAtMs };
+  snapshot = { userId, board: result.board, syncedAt: result.syncedAt, receivedAtMs, idleOriginMs };
   persistSnapshot();
+  scheduleHud();
   if (revision === boardRevision) {
     board = result.board;
     save('board', JSON.stringify(board));
@@ -761,5 +764,16 @@ renderBoard();
 renderInbox();
 clearReplay();
 connect();
-setInterval(hud, 1000);
+// Refresh at the predicted server-second boundary, not one second after page load.
+let hudTimer;
+function scheduleHud() {
+  clearTimeout(hudTimer);
+  const origin = snapshot?.idleOriginMs ?? snapshot?.receivedAtMs ?? 0;
+  const phase = (Date.now() - (Number.isSafeInteger(origin) ? origin : 0)) % 1000;
+  hudTimer = setTimeout(() => {
+    hud();
+    scheduleHud();
+  }, 1000 - Math.max(0, phase));
+}
+scheduleHud();
 setInterval(() => run(sync), 10 * 60 * 1000);

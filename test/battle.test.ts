@@ -5,6 +5,7 @@ import {
   REWARDS,
   calculateOfflineYield,
   estimateOfflineYield,
+  idleClockOrigin,
   computePowerRating,
   createRng,
   resolveAsyncBattle,
@@ -71,6 +72,25 @@ describe('unit rules', () => {
 describe('offline income preview', () => {
   const board = createStarterBoard();
   const syncedAt = 1_797_750_000;
+
+  it.each([-3600000, 0, 5000])('projects the next server cutoff with a %i ms clock offset', offset => {
+    // Server sample at .700, 50 ms each way. After 74.213 local seconds
+    // the next request arrives at .700 + .050 + 74.213 + .050 = 75.013.
+    const serverMs = syncedAt * 1000 + 700;
+    const receivedAtMs = serverMs + offset + 50;
+    const idleOriginMs = idleClockOrigin(receivedAtMs, 100, syncedAt, serverMs);
+    const cached = JSON.parse(JSON.stringify({ board, receivedAtMs, idleOriginMs }));
+    expect(estimateOfflineYield(cached, receivedAtMs + 74199)?.biomassEarned).toBe(17);
+    expect(estimateOfflineYield(cached, receivedAtMs + 74213)).toEqual(
+      calculateOfflineYield(board, syncedAt, syncedAt + 75));
+  });
+
+  it('ignores stalled requests and falls back for older or inconsistent responses', () => {
+    const ms = syncedAt * 1000;
+    expect(idleClockOrigin(5000, 12000, syncedAt, ms + 900)).toBe(4100);
+    expect(idleClockOrigin(5000, 100, syncedAt)).toBe(5000);
+    expect(idleClockOrigin(5000, 100, syncedAt, ms + 1000)).toBe(5000);
+  });
 
   it.each([1000, -60000, 3600000])('ignores a fixed device offset of %i ms across reloads', offset => {
     const receivedAtMs = syncedAt * 1000 + offset + 900;
