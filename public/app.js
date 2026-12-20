@@ -123,6 +123,45 @@ $('guide-go').addEventListener('click', () => {
 });
 showGuide(guideStep);
 
+const missions = [
+  ['raids', 1, '직접 침공하기'], ['claims', 1, '보상 받기'], ['wins', 1, '침공에서 승리하기'],
+];
+const badges = [
+  ['wins', 1, '첫 승리 · 침공 승리'], ['raids', 10, '개척자 · 직접 침공'], ['claims', 5, '수집가 · 보상 수령'],
+];
+let resetTimer;
+function renderGoals({ daily, lifetime, resetInSeconds }) {
+  clearTimeout(resetTimer);
+  function list(id, goals, counts) {
+    const container = $(id);
+    container.replaceChildren();
+    let completed = 0;
+    for (const [key, target, title] of goals) {
+      const row = node('li');
+      const value = Math.min(counts[key], target);
+      const earned = value === target;
+      if (earned) completed++;
+      row.classList.toggle('earned', earned);
+      const bar = node('progress');
+      bar.max = target;
+      bar.value = value;
+      bar.setAttribute('aria-label', title);
+      row.append(node('span', title), node('b', earned ? '✓ 달성' : `${value}/${target}`), bar);
+      container.append(row);
+    }
+    return completed;
+  }
+  const done = list('daily', missions, daily);
+  const unlocked = list('badges', badges, lifetime);
+  $('goal-summary').textContent = `일일 미션 ${done}/${missions.length} · 업적 배지 ${unlocked}/${badges.length}`;
+  $('goals').hidden = false;
+  if (resetInSeconds > 0) {
+    resetTimer = setTimeout(() => renderGoals({
+      daily: { raids: 0, wins: 0, claims: 0 }, lifetime, resetInSeconds: 0,
+    }), resetInSeconds * 1000);
+  }
+}
+
 function showSettlement(y) {
   if (!y || y.elapsedSeconds < 60 || $('settlement').open) return;
   const minutes = Math.floor(y.elapsedSeconds / 60);
@@ -306,6 +345,7 @@ async function request(path, data) {
   });
   const result = await response.json();
   if (!response.ok) throw Object.assign(new Error(result.error), result, { status: response.status });
+  if (result.progress) renderGoals(result.progress);
   return result;
 }
 
@@ -358,6 +398,8 @@ async function run(action) {
       clearTimeout(editTimer);
       token = inbox = snapshot = null;
       $('receipt').hidden = true;
+      clearTimeout(resetTimer);
+      $('goals').hidden = true;
       undoBoard = null;
       syncedRevision = -1;
       cooldown = 0;

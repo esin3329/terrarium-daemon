@@ -69,11 +69,24 @@ export interface TerrariumStore {
   pruneOldBattles(nowSec: number, options?: { claimedTtlSec?: number; unclaimedTtlSec?: number }): number;
   getUnclaimedRewards(userId: string, limit?: number): BattleRow[];
   getRecentDefenses(userId: string, sinceSec: number, limit?: number): BattleRow[];
-  claimBattleReward(battleId: string, userId: string):
+  getProgress(userId: string, nowSec: number): PlayerProgress;
+  claimBattleReward(battleId: string, userId: string, nowSec?: number):
     { claimed: false } | ({ claimed: true; totals: ResourceCost } & ResourceCost);
 }
 
+const DAY = 86400;
+const KST = 9 * 3600;
+const missionDay = (seconds: number) => Math.floor((seconds + KST) / DAY);
+type Counts = { raids: number; wins: number; claims: number };
+type PlayerProgress = { daily: Counts; lifetime: Counts; resetInSeconds: number };
+
 export const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS player_progress (
+    user_id TEXT PRIMARY KEY,
+    day INTEGER NOT NULL,
+    raids INTEGER NOT NULL, wins INTEGER NOT NULL, claims INTEGER NOT NULL,
+    daily_raids INTEGER NOT NULL, daily_wins INTEGER NOT NULL, daily_claims INTEGER NOT NULL
+  );`,
   `CREATE TABLE IF NOT EXISTS users (
     user_id TEXT PRIMARY KEY,
     token_hash TEXT NOT NULL UNIQUE,
@@ -124,6 +137,35 @@ export abstract class SqliteStoreBase {
   protected abstract run(sql: string, ...values: (string | number)[]): void;
   protected abstract botInserter(): (...values: (string | number)[]) => number;
   protected abstract saveBattle(row: Omit<BattleRow, 'reward_claimed'>): void;
+
+  getProgress(userId: string, nowSec: number): PlayerProgress {
+    const day = missionDay(nowSec);
+    const [row] = this.rows<Counts & { day: number; daily_raids: number; daily_wins: number; daily_claims: number }>(
+      'SELECT * FROM player_progress WHERE user_id = ?', userId);
+    return {
+      daily: row?.day === day
+        ? { raids: row.daily_raids, wins: row.daily_wins, claims: row.daily_claims }
+        : { raids: 0, wins: 0, claims: 0 },
+      lifetime: { raids: row?.raids ?? 0, wins: row?.wins ?? 0, claims: row?.claims ?? 0 },
+      resetInSeconds: (day + 1) * DAY - KST - nowSec,
+    };
+  }
+
+  // Called only inside the transaction that records a manual raid or credits a reward.
+  protected countActivity(userId: string, nowSec: number, activity: 'win' | 'loss' | 'claim') {
+    const raid = Number(activity !== 'claim');
+    const win = Number(activity === 'win');
+    const claim = Number(activity === 'claim');
+    this.run(`INSERT INTO player_progress
+      (user_id, day, raids, wins, claims, daily_raids, daily_wins, daily_claims)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        raids = raids + excluded.raids, wins = wins + excluded.wins, claims = claims + excluded.claims,
+        daily_raids = CASE WHEN day = excluded.day THEN daily_raids ELSE 0 END + excluded.raids,
+        daily_wins = CASE WHEN day = excluded.day THEN daily_wins ELSE 0 END + excluded.wins,
+        daily_claims = CASE WHEN day = excluded.day THEN daily_claims ELSE 0 END + excluded.claims,
+        day = excluded.day`, userId, missionDay(nowSec), raid, win, claim, raid, win, claim);
+  }
 
   findUserIdByTokenHash(tokenHash: string): string | undefined {
     return this.rows<{ user_id: string }>('SELECT user_id FROM users WHERE token_hash = ?', tokenHash)[0]?.user_id;
@@ -248,6 +290,9 @@ export abstract class SqliteStoreBase {
     const attackerBoard = hydrateBoard(JSON.parse(attacker.board_json));
     const defenderBoard = hydrateBoard(JSON.parse(defender.board_json));
     const outcome = resolve(attackerBoard, defenderBoard);
+    if (timestamp === 'last_raid_at') {
+      this.countActivity(userId, nowSec, outcome.winnerSide === 'ATTACKER' ? 'win' : 'loss');
+    }
     const battleId = crypto.randomUUID();
     this.run(`UPDATE terrarium_snapshots SET ${timestamp} = ? WHERE user_id = ?`, nowSec, userId);
     this.saveBattle({
