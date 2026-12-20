@@ -36,7 +36,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin ||
+  if (request.method !== 'GET' || request.headers.has('range') || url.origin !== self.location.origin ||
       url.pathname === '/api' || url.pathname.startsWith('/api/') || url.pathname === '/health') {
     return;
   }
