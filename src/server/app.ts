@@ -221,6 +221,7 @@ export function createApp({
       offlineYield,
       totals: { biomass: row.biomass, spores: row.spores },
       syncedAt: row.last_synced_at,
+      progress: db.getProgress(userId, nowSec),
       raidCooldownSeconds: row.last_raid_at > 0 ? Math.max(0, row.last_raid_at + raidCooldownSec - nowSec) : 0,
     });
   });
@@ -236,7 +237,7 @@ export function createApp({
       return c.json({ error: 'RAID_COOLDOWN', retryAfterSeconds: result.retryAfterSeconds }, 429);
     }
     const { status, ...raid } = result;
-    return c.json({ ...raid, raidCooldownSeconds: raidCooldownSec });
+    return c.json({ ...raid, raidCooldownSeconds: raidCooldownSec, progress: db.getProgress(userId, now()) });
   });
 
   app.get('/api/v1/inbox/:userId', (c) => {
@@ -247,6 +248,7 @@ export function createApp({
     return c.json({
       userId,
       unclaimedBattles: db.getUnclaimedRewards(userId).map(toReplay),
+      progress: db.getProgress(userId, now()),
       defenseReports: db.getRecentDefenses(userId, now() - DEFENSE_REPORT_WINDOW_SEC).map(toReplay),
     });
   });
@@ -254,9 +256,9 @@ export function createApp({
   app.post('/api/v1/inbox/claim', async (c) => {
     const userId = c.get('userId');
     const { battleId } = await readJson(c.req, ClaimSchema, { owner: userId });
-    const result = db.claimBattleReward(battleId, userId);
+    const result = db.claimBattleReward(battleId, userId, now());
     if (!result.claimed) return c.json({ error: 'ALREADY_CLAIMED_OR_NOT_FOUND' }, 409);
-    return c.json({ ok: true, ...result });
+    return c.json({ ok: true, ...result, progress: db.getProgress(userId, now()) });
   });
 
   if (staticDir) {

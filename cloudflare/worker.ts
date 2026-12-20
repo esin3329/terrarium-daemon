@@ -77,7 +77,7 @@ export class DoTerrariumStore extends SqliteStoreBase implements TerrariumStore 
       row.reward_biomass, row.reward_spores, row.created_at, row.attacker_board_json, row.defender_board_json);
   }
 
-  claimBattleReward(battleId: string, userId: string) {
+  claimBattleReward(battleId: string, userId: string, nowSec = Math.floor(Date.now() / 1000)) {
     return this.atomic(() => {
       const [reward] = this.rows<Pick<BattleRow, 'reward_biomass' | 'reward_spores'>>(
         `UPDATE async_battles SET reward_claimed = 1
@@ -90,6 +90,7 @@ export class DoTerrariumStore extends SqliteStoreBase implements TerrariumStore 
         `UPDATE terrarium_snapshots SET biomass = biomass + ?, spores = spores + ?
          WHERE user_id = ? RETURNING biomass, spores`, biomass, spores, userId);
       if (!totals) throw new Error('attacker snapshot missing during claim');
+      this.countActivity(userId, nowSec, 'claim');
       return { claimed: true, biomass, spores, totals } as const;
     });
   }

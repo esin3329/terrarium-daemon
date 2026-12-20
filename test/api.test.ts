@@ -167,6 +167,21 @@ describe('raid → inbox → claim', () => {
     expect([after.biomass, after.spores, after.board_json]).toEqual([before.biomass, before.spores, before.board_json]);
   });
 
+  it('resets missions at midnight in Korea and keeps earned progress after pruning', async () => {
+    clock = Date.parse('2028-01-01T14:59:59Z') / 1000;
+    const raid = await (await post(raidPath, {})).json();
+    const wins = Number(raid.outcome.winnerSide === 'ATTACKER');
+    expect(raid.progress).toMatchObject({ daily: { raids: 1, wins, claims: 0 }, resetInSeconds: 1 });
+    expect((await (await inboxFor('bob')).json()).progress.lifetime.raids).toBe(0);
+    clock++;
+    const inbox = await (await inboxFor('alice')).json();
+    expect(inbox.progress.daily).toEqual({ raids: 0, wins: 0, claims: 0 });
+    const credited = await (await post(claim, { battleId: raid.battleId })).json();
+    expect(credited.progress.daily).toEqual({ raids: 0, wins: 0, claims: 1 });
+    expect(db.pruneOldBattles(clock + 32 * 86400)).toBe(1);
+    expect(db.getProgress('alice', clock + 32 * 86400).lifetime).toEqual({ raids: 1, wins, claims: 1 });
+  });
+
   it('claims a reward exactly once, even under concurrent requests', async () => {
     const raid = await (await post(raidPath, { userId: 'alice' })).json();
     const claims = await Promise.all(
@@ -174,6 +189,7 @@ describe('raid → inbox → claim', () => {
     );
     const statuses = claims.map((r) => r.status).sort();
     expect(statuses).toEqual([200, 409, 409, 409, 409]);
+    expect(db.getProgress('alice', clock).daily.claims).toBe(1);
 
     const snap = db.getSnapshot('alice')!;
     expect(snap.biomass).toBe(15 + raid.outcome.rewardBiomass);
@@ -212,6 +228,7 @@ describe('raid → inbox → claim', () => {
     db.db.exec("CREATE TRIGGER fail BEFORE INSERT ON async_battles BEGIN SELECT RAISE(ABORT, 'failed insert'); END");
     expect(() => db.executeRaid('alice', clock, 30, (a, b) => resolveAsyncBattle(a, b, 1))).toThrow('failed insert');
     expect(db.getSnapshot('alice')!.last_raid_at).toBe(0);
+    expect(db.getProgress('alice', clock).lifetime.raids).toBe(0);
   });
 
   it('validates claim parameters', async () => {
