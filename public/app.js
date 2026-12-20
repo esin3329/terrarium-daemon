@@ -77,6 +77,7 @@ try {
 } catch { /* A fresh sync will restore the resource display. */ }
 let totals = snapshot?.totals ?? STARTER_BUDGET;
 let busy = false;
+let reconnectPending = false;
 let cooldown = 0;
 let editTimer;
 let selected = GRID_COLS;
@@ -280,13 +281,23 @@ async function run(action) {
         status('인증 만료 · 새 게스트로 연결했어요. 다시 시도해 주세요.');
       } catch { status('인증 만료 · 다시 연결해 주세요.'); }
     } else {
-      if (e.status === 429 && e.error === 'RAID_COOLDOWN') cooldown = seconds() + e.retryAfterSeconds;
+      if (e.status === 429 && e.error === 'RAID_COOLDOWN') updateCooldown(e.retryAfterSeconds);
       status(errors[e.error] ?? '요청을 완료하지 못했어요. 연결을 확인해 주세요.');
     }
   } finally {
     busy = false;
     controls();
+    if (reconnectPending) {
+      reconnectPending = false;
+      if (navigator.onLine) connect();
+    }
   }
+}
+
+function updateCooldown(remaining) {
+  if (!Number.isInteger(remaining) || remaining < 0) return;
+  cooldown = seconds() + remaining;
+  hud();
 }
 
 async function sync() {
@@ -294,6 +305,7 @@ async function sync() {
   if (validateBoard(board).length) throw new Error('INVALID_BOARD');
   const revision = boardRevision;
   const result = await request('terrarium/sync', { board });
+  updateCooldown(result.raidCooldownSeconds);
   syncedRevision = revision;
   totals = result.totals;
   snapshot = { userId, board: result.board, syncedAt: result.syncedAt };
@@ -316,11 +328,13 @@ async function loadInbox() {
 async function raid() {
   const revision = boardRevision;
   if (syncedRevision !== revision) await sync();
+  if (cooldown > seconds()) return status(errors.RAID_COOLDOWN);
   if (boardRevision !== revision) {
     status('배치가 변경되어 침공을 취소했어요. 다시 시도해 주세요.');
     return;
   }
   const result = await request('battles/raid', {});
+  updateCooldown(result.raidCooldownSeconds);
   status(`침공 ${result.outcome.winnerSide === 'ATTACKER' ? '성공' : '실패'} · 상대 전투력 ${result.defenderPower}`);
   rewards = true;
   await loadInbox();
@@ -544,6 +558,10 @@ if ('serviceWorker' in navigator) {
 
 function connect() {
   controls();
+  if (busy) {
+    reconnectPending = true;
+    return;
+  }
   run(async () => {
     try { await sync(); }
     catch (e) {
