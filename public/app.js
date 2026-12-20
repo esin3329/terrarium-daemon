@@ -1,5 +1,5 @@
 import {
-  calculateOfflineYield, computePowerRating, ENGINE_VERSION, GRID_COLS, GRID_ROWS,
+  calculateOfflineYield, computePowerRating, ENGINE_VERSION, GRID_COLS, GRID_ROWS, MAX_OFFLINE_SECONDS,
   PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN, resolveAsyncBattle, validateBoard,
 } from './shared/battle.js';
 import {
@@ -87,6 +87,52 @@ let undoBoard;
 let previewCell;
 let inbox;
 let rewards = true;
+
+const guideSteps = [
+  ['첫 배치', '칸을 선택해 역할을 바꿔 보세요. 자원이 부족하면 한 단계 되돌리세요. 기본 배치로 바로 침공해도 됩니다.', '배치 살펴보기', 'tools'],
+  ['첫 침공', '침공을 누르면 배치가 저장되고 전투가 시작됩니다. 리플레이가 끝나면 전투 분석을 펼쳐 보세요.', '침공으로 이동', 'raid'],
+  ['보상 수령', '승패와 관계없이 우편함의 보상 탭에서 받기를 누르세요. 받은 자원으로 유닛을 강화할 수 있어요.', '보상 보기', 'rewards'],
+  ['안내 완료', '다음 침공 전까지 전투 분석에서 먼저 탈락한 유닛과 받은 피해를 확인해 보세요.', '리플레이로 이동', 'arena'],
+];
+let guideStep = Number(read('guide'));
+function showGuide(step) {
+  guideStep = step;
+  const entry = guideSteps[step];
+  $('guide').hidden = !entry;
+  $('guide-open').hidden = !!entry;
+  if (!entry) return;
+  $('guide-title').textContent = (step < 3 ? `${step + 1}/3 · ` : '') + entry[0];
+  $('guide-copy').textContent = entry[1];
+  $('guide-go').textContent = entry[2];
+  $('guide-close').textContent = step === 3 ? '마치기' : '건너뛰기';
+}
+function setGuide(step) {
+  save('guide', String(step));
+  showGuide(step);
+}
+function advanceGuide(step) {
+  if (guideStep < step) setGuide(step);
+}
+$('guide-close').addEventListener('click', () => setGuide(4));
+$('guide-open').addEventListener('click', () => setGuide(0));
+$('guide-go').addEventListener('click', () => {
+  if (guideStep === 2) $('rewards').click();
+  const target = $(guideSteps[guideStep][3]);
+  target.scrollIntoView({ block: 'center' });
+  (target.querySelector('button:enabled,select') ?? target).focus({ preventScroll: true });
+});
+showGuide(guideStep);
+
+function showSettlement(y) {
+  if (!y || y.elapsedSeconds < 60 || $('settlement').open) return;
+  const minutes = Math.floor(y.elapsedSeconds / 60);
+  const duration = minutes >= 60 ? `${Math.floor(minutes / 60)}시간 ${minutes % 60}분` : minutes + '분';
+  const cap = y.elapsedSeconds === MAX_OFFLINE_SECONDS ? ' · 최대 정산 시간 적용' : '';
+  $('elapsed').textContent = `지난 ${duration} 방치 정산${cap}`;
+  $('income').textContent = `바이오매스 +${fmt(y.biomassEarned)} · 포자 +${fmt(y.sporesEarned)}`;
+  $('upkeep').textContent = `포식자 유지비로 바이오매스 ${fmt(y.biomassUpkeep)} 차감 후 잔액에 반영했어요. (최대 24시간)`;
+  $('settlement').showModal();
+}
 
 function persistSnapshot() {
   if (snapshot) save('snapshot', JSON.stringify({ ...snapshot, totals }));
@@ -187,6 +233,7 @@ function change(next, sound = 'place') {
     return;
   }
   undoBoard = board;
+  advanceGuide(1);
   board = next;
   boardRevision++;
   playSfx(sound);
@@ -361,6 +408,7 @@ async function sync() {
       ? `방치 정산 · 바이오매스 +${y.biomassEarned} · 포자 +${y.sporesEarned}` : '동기화 완료');
     renderBoard();
   }
+  return result.offlineYield;
 }
 
 async function loadInbox() {
@@ -377,6 +425,7 @@ async function raid() {
     return;
   }
   const result = await request('battles/raid', {});
+  advanceGuide(2);
   updateCooldown(result.raidCooldownSeconds);
   status(`침공 ${result.outcome.winnerSide === 'ATTACKER' ? '성공' : '실패'} · 상대 전투력 ${result.defenderPower}`);
   rewards = true;
@@ -398,6 +447,7 @@ async function claim(battles) {
       totals = result.totals;
       persistSnapshot();
       received++;
+      advanceGuide(3);
       biomass += result.biomass;
       spores += result.spores;
       receipt.replaceChildren(node('strong', `최근 수령 · ${received}건`),
@@ -652,7 +702,7 @@ function connect() {
     return;
   }
   run(async () => {
-    try { await sync(); }
+    try { showSettlement(await sync()); }
     catch (e) {
       if (e.error !== 'INSUFFICIENT_RESOURCES') throw e;
       status(errors[e.error]);

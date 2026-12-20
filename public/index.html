@@ -56,6 +56,13 @@
       <button id="inbox"><svg><use href="#mail"/></svg>우편함</button></div>
   </section>
   <div class="feedback line"><span id="status" role="status">연결 중…</span><span id="idle"></span></div>
+  <div class="journey">
+    <button id="guide-open" hidden>첫 플레이 안내</button>
+    <aside id="guide" aria-label="첫 플레이 안내">
+      <div aria-live="polite"><strong id="guide-title"></strong><p id="guide-copy"></p></div>
+      <div class="line"><button id="guide-go"></button><button id="guide-close">건너뛰기</button></div>
+    </aside>
+  </div>
   <div class="layout">
     <section class="editor">
       <div class="line heading"><h2><svg><use href="#leaf"/></svg>내 테라리움</h2><button id="reset">초기 배치</button></div>
@@ -105,6 +112,13 @@
     </section>
   </div>
 </main>
+<dialog id="settlement" aria-labelledby="settlement-title">
+  <h2 id="settlement-title">돌아오신 걸 환영합니다</h2>
+  <p id="elapsed"></p>
+  <strong id="income"></strong>
+  <p id="upkeep"></p>
+  <form method="dialog"><button autofocus>확인</button></form>
+</dialog>
 <dialog id="hint"><h2>테라리움 데몬 설치</h2><p>iPhone 또는 iPad에서는 Safari의 공유 메뉴에서 ‘홈 화면에 추가’를 선택하세요.</p><p>다른 브라우저에서는 메뉴에서 ‘앱 설치’ 또는 ‘홈 화면에 추가’를 찾아보세요.</p><form method="dialog"><button>닫기</button></form></dialog>
 </body>
 </html>
