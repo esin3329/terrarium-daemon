@@ -6,6 +6,7 @@ import {
   createStarterBoard, createUnit, getBoardCost, hydrateBoard, MAX_UNIT_LEVEL, STARTER_BUDGET,
 } from './shared/units.js';
 import { isMuted, toggleMuted, playSfx } from './sfx.js';
+import { battleReport } from './shared/report.js';
 
 const $ = id => document.getElementById(id);
 const names = { PRODUCER: '생산자', PREDATOR: '포식자', GUARDIAN: '수호자' };
@@ -309,6 +310,7 @@ async function run(action) {
     if (e.status === 401 && e.error === 'UNAUTHORIZED') {
       clearTimeout(editTimer);
       token = inbox = snapshot = null;
+      $('receipt').hidden = true;
       undoBoard = null;
       syncedRevision = -1;
       cooldown = 0;
@@ -385,6 +387,10 @@ async function raid() {
 
 async function claim(battles) {
   let received = 0;
+  let biomass = 0;
+  let spores = 0;
+  const receipt = $('receipt');
+  receipt.hidden = true;
   let stale = false;
   for (const { battleId } of battles) {
     try {
@@ -392,6 +398,12 @@ async function claim(battles) {
       totals = result.totals;
       persistSnapshot();
       received++;
+      biomass += result.biomass;
+      spores += result.spores;
+      receipt.replaceChildren(node('strong', `최근 수령 · ${received}건`),
+        node('span', `바이오매스 +${fmt(biomass)} · 포자 +${fmt(spores)}`));
+      receipt.hidden = false;
+      hud();
       if (received === 1) playSfx('claim');
     } catch (e) {
       if (e.status !== 409 || e.error !== 'ALREADY_CLAIMED_OR_NOT_FOUND') throw e;
@@ -455,6 +467,10 @@ function team(element, teamBoard, mirror) {
 }
 
 function clearReplay() {
+  $('verdict').hidden = true;
+  $('report').hidden = true;
+  $('report').open = false;
+  $('stats').replaceChildren();
   cancelAnimationFrame(frame);
   team($('attack'), null, true);
   team($('defend'), null, false);
@@ -480,6 +496,32 @@ function spawnFx(cell, kind, text) {
     }, { once: true });
     cell.append(el);
   }
+}
+
+function showReport(battle, outcome) {
+  const teams = battleReport(battle.attackerBoard, battle.defenderBoard, outcome.log);
+  const mine = battle.attackerId === userId ? 'ATTACKER' : 'DEFENDER';
+  const reason = !outcome.attackerSurvivors && !outcome.defenderSurvivors ? '동시 전멸 · 방어 승리'
+    : outcome.attackerSurvivors && outcome.defenderSurvivors ? '턴 제한 도달 · 방어 승리'
+    : outcome.attackerSurvivors ? '방어 진영 전멸' : '공격 진영 전멸';
+  $('report').querySelector('summary').textContent = '전투 분석 · ' + reason;
+  for (const side of [mine, mine === 'ATTACKER' ? 'DEFENDER' : 'ATTACKER']) {
+    const rows = [...teams[side].values()];
+    const table = node('table');
+    const label = side === mine ? '내 진영' : '상대 진영';
+    table.createCaption().textContent = `${label} · 생존 ${rows.filter(r => r.hp).length}/${rows.length} · 총 피해 ${rows.reduce((n, r) => n + r.dealt, 0)}`;
+    const header = table.createTHead().insertRow();
+    for (const title of ['유닛 (열,행)', '준 피해', '받은 피해', '전투 종료']) header.append(node('th', title));
+    const body = table.createTBody();
+    for (const { unit, dealt, taken, fellAt } of rows) {
+      const row = body.insertRow();
+      row.append(node('th', `${names[unit.role]} (${unit.x + 1},${unit.y + 1})`),
+        node('td', dealt), node('td', taken), node('td', fellAt ? fellAt + '턴 탈락' : '생존'));
+    }
+    $('stats').append(table);
+  }
+  $('stats').append(node('small', '실제로 감소한 HP 기준입니다. 반사 피해는 수호자가 준 피해에 포함됩니다.'));
+  $('report').hidden = false;
 }
 
 function play(battle) {
@@ -529,11 +571,17 @@ function play(battle) {
     }
     $('timeline').value = index;
     if (index === steps.length) {
-      const viewerWon = battle.attackerId === userId ? outcome.winnerSide === 'ATTACKER'
-        : battle.defenderId === userId ? outcome.winnerSide === 'DEFENDER'
-        : outcome.winnerSide === 'ATTACKER';
+      if (match) showReport(battle, outcome);
+      const attacking = battle.attackerId === userId;
+      const viewerWon = battle.winnerSide === (attacking ? 'ATTACKER' : 'DEFENDER');
+      const verdict = $('verdict');
+      verdict.classList.toggle('loss', !viewerWon);
+      const title = (attacking ? '침공 ' : '방어 ') + (viewerWon ? '승리' : '패배');
+      verdict.replaceChildren(node('strong', title),
+        node('span', match ? `${outcome.totalTicks}턴 · 내 진영 ${attacking ? outcome.attackerSurvivors : outcome.defenderSurvivors}명 생존` : '서버 판정'));
+      verdict.hidden = false;
       playSfx(viewerWon ? 'win' : 'loss');
-      log.append(node('b', `${outcome.winnerSide === 'ATTACKER' ? '공격' : '방어'} 진영 승리 · ${outcome.totalTicks}턴`));
+      log.append(node('b', match ? `${outcome.winnerSide === 'ATTACKER' ? '공격' : '방어'} 진영 승리 · ${outcome.totalTicks}턴` : '리플레이와 서버 판정이 다릅니다.'));
       $('skip').disabled = true;
     }
     log.scrollTop = log.scrollHeight;
