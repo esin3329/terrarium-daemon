@@ -5,6 +5,8 @@ import {
 import {
   createStarterBoard, createUnit, getBoardCost, hydrateBoard, MAX_UNIT_LEVEL, STARTER_BUDGET,
 } from './shared/units.js';
+import { isMuted, toggleMuted, playSfx } from './sfx.js';
+
 const $ = id => document.getElementById(id);
 const names = { PRODUCER: '생산자', PREDATOR: '포식자', GUARDIAN: '수호자' };
 const roles = Object.keys(names);
@@ -18,6 +20,16 @@ function node(tag, text, className) {
   if (text !== undefined) el.textContent = text;
   if (className) el.className = className;
   return el;
+}
+
+const tierOf = level => (level >= 8 ? 3 : level >= 4 ? 2 : 1);
+
+function creatureSprite(role, level) {
+  const img = node('img', undefined, 'sprite');
+  img.alt = '';
+  img.decoding = 'async';
+  img.src = `assets/creatures/${role.toLowerCase()}_t${tierOf(level)}.png`;
+  return img;
 }
 
 function sprite(role) {
@@ -65,6 +77,7 @@ try {
 } catch { /* A fresh sync will restore the resource display. */ }
 let totals = snapshot?.totals ?? STARTER_BUDGET;
 let busy = false;
+let reconnectPending = false;
 let cooldown = 0;
 let editTimer;
 let selected = GRID_COLS;
@@ -108,13 +121,17 @@ function drawCell(cell, unit, front, active = false) {
   cell.className = 'cell';
   cell.classList.toggle('front', front);
   cell.classList.toggle('selected', active);
-  if (!unit) return;
+  if (!unit) {
+    delete cell.dataset.tier;
+    return;
+  }
+  cell.dataset.tier = String(tierOf(unit.level));
   cell.classList.add(unit.role);
   const bar = node('progress', undefined, 'hp-bar');
   bar.max = bar.value = unit.hp;
   bar.setAttribute('aria-label', 'HP');
   const label = unit.role === 'GUARDIAN' ? '방' : names[unit.role][0];
-  cell.append(sprite(unit.role), node('small', `${label} Lv.${unit.level}`), bar);
+  cell.append(creatureSprite(unit.role, unit.level), node('small', `${label} Lv.${unit.level}`), bar);
 }
 
 const unitAt = i => board.units.find(u => u.y * GRID_COLS + u.x === i);
@@ -129,7 +146,7 @@ function renderBoard() {
   const u = unitAt(selected);
   $('unit').replaceChildren();
   if (u) {
-    $('unit').append(sprite(u.role), node('b', `${names[u.role]} Lv.${u.level}`),
+    $('unit').append(creatureSprite(u.role, u.level), node('b', `${names[u.role]} Lv.${u.level}`),
       node('small', `HP ${u.hp} · ATK ${u.atk}`));
   } else $('unit').textContent = '빈칸';
   hud();
@@ -143,7 +160,7 @@ function scheduleSync() {
   }, 2000);
 }
 
-function change(next) {
+function change(next, sound = 'place') {
   if (busy) return;
   if (validateBoard(next).length) {
     status('최소 한 유닛을 남겨 주세요.');
@@ -152,6 +169,7 @@ function change(next) {
   }
   board = next;
   boardRevision++;
+  playSfx(sound);
   save('board', JSON.stringify(board));
   renderBoard();
   status('배치 변경됨 · 2초 후 자동 동기화');
@@ -171,7 +189,8 @@ function edit(i, action) {
   else role = undefined;
   const units = board.units.filter(u => u !== old);
   if (role) units.push(createUnit(role, level, i % GRID_COLS, Math.floor(i / GRID_COLS)));
-  change({ ...board, units });
+  if (old && old.role === role && old.level === level) return renderBoard();
+  change({ ...board, units }, action === 1 && level > old.level ? 'upgrade' : 'place');
 }
 
 for (let i = 0; i < GRID_COLS * GRID_ROWS; i++) {
@@ -262,13 +281,23 @@ async function run(action) {
         status('인증 만료 · 새 게스트로 연결했어요. 다시 시도해 주세요.');
       } catch { status('인증 만료 · 다시 연결해 주세요.'); }
     } else {
-      if (e.status === 429 && e.error === 'RAID_COOLDOWN') cooldown = seconds() + e.retryAfterSeconds;
+      if (e.status === 429 && e.error === 'RAID_COOLDOWN') updateCooldown(e.retryAfterSeconds);
       status(errors[e.error] ?? '요청을 완료하지 못했어요. 연결을 확인해 주세요.');
     }
   } finally {
     busy = false;
     controls();
+    if (reconnectPending) {
+      reconnectPending = false;
+      if (navigator.onLine) connect();
+    }
   }
+}
+
+function updateCooldown(remaining) {
+  if (!Number.isInteger(remaining) || remaining < 0) return;
+  cooldown = seconds() + remaining;
+  hud();
 }
 
 async function sync() {
@@ -276,6 +305,7 @@ async function sync() {
   if (validateBoard(board).length) throw new Error('INVALID_BOARD');
   const revision = boardRevision;
   const result = await request('terrarium/sync', { board });
+  updateCooldown(result.raidCooldownSeconds);
   syncedRevision = revision;
   totals = result.totals;
   snapshot = { userId, board: result.board, syncedAt: result.syncedAt };
@@ -298,11 +328,13 @@ async function loadInbox() {
 async function raid() {
   const revision = boardRevision;
   if (syncedRevision !== revision) await sync();
+  if (cooldown > seconds()) return status(errors.RAID_COOLDOWN);
   if (boardRevision !== revision) {
     status('배치가 변경되어 침공을 취소했어요. 다시 시도해 주세요.');
     return;
   }
   const result = await request('battles/raid', {});
+  updateCooldown(result.raidCooldownSeconds);
   status(`침공 ${result.outcome.winnerSide === 'ATTACKER' ? '성공' : '실패'} · 상대 전투력 ${result.defenderPower}`);
   rewards = true;
   await loadInbox();
@@ -319,6 +351,7 @@ async function claim(battles) {
       totals = result.totals;
       persistSnapshot();
       received++;
+      if (received === 1) playSfx('claim');
     } catch (e) {
       if (e.status !== 409 || e.error !== 'ALREADY_CLAIMED_OR_NOT_FOUND') throw e;
       stale = true;
@@ -391,6 +424,23 @@ function clearReplay() {
   $('again').onclick = $('skip').onclick = null;
 }
 
+function spawnFx(cell, kind, text) {
+  for (const old of cell.querySelectorAll('.fx-overlay,.dmg-pop')) old.remove();
+  const overlay = node('img', undefined, 'fx-overlay fx-' + kind);
+  overlay.src = 'assets/fx/fx_' + kind + '.png';
+  overlay.alt = '';
+  const popup = node('span', text, kind === 'reflect' ? 'dmg-pop reflect-pop' : 'dmg-pop');
+  for (const el of [overlay, popup]) {
+    el.setAttribute('aria-hidden', 'true');
+    const fallback = setTimeout(() => el.remove(), 700);
+    el.addEventListener('animationend', () => {
+      clearTimeout(fallback);
+      el.remove();
+    }, { once: true });
+    cell.append(el);
+  }
+}
+
 function play(battle) {
   clearReplay();
   const { attackerBoard, defenderBoard, rngSeed } = battle;
@@ -409,12 +459,22 @@ function play(battle) {
   let previous = performance.now();
   let index = 0;
 
-  function advance(end) {
+  function advance(end, skipping = false) {
+    const startIndex = index;
+    const animated = !skipping && end - startIndex <= 2;
     while (index < end) {
       const step = steps[index++];
       const attacking = step.actorSide === 'ATTACKER';
       const actor = (attacking ? attack : defense).get(step.actorId);
       const target = (attacking ? defense : attack).get(step.targetId);
+      if (animated) {
+        playSfx('attack');
+        spawnFx(target.cell, 'slash', '-' + step.damage);
+        if (step.reflected > 0) {
+          playSfx('reflect');
+          spawnFx(actor.cell, 'reflect', '반사 -' + step.reflected);
+        }
+      }
       for (const el of $('arena').querySelectorAll('.actor,.target')) el.classList.remove('actor', 'target');
       actor.cell.classList.add('actor');
       target.cell.classList.add('target');
@@ -428,6 +488,10 @@ function play(battle) {
     }
     $('timeline').value = index;
     if (index === steps.length) {
+      const viewerWon = battle.attackerId === userId ? outcome.winnerSide === 'ATTACKER'
+        : battle.defenderId === userId ? outcome.winnerSide === 'DEFENDER'
+        : outcome.winnerSide === 'ATTACKER';
+      playSfx(viewerWon ? 'win' : 'loss');
       log.append(node('b', `${outcome.winnerSide === 'ATTACKER' ? '공격' : '방어'} 진영 승리 · ${outcome.totalTicks}턴`));
       $('skip').disabled = true;
     }
@@ -441,7 +505,7 @@ function play(battle) {
     if (end > index) advance(end);
     if (index < steps.length) frame = requestAnimationFrame(animate);
   }
-  $('skip').onclick = () => { cancelAnimationFrame(frame); advance(steps.length); };
+  $('skip').onclick = () => { cancelAnimationFrame(frame); advance(steps.length, true); };
   $('again').onclick = () => play(battle);
   frame = requestAnimationFrame(animate);
   $('arena').scrollIntoView({ block: 'nearest' });
@@ -457,6 +521,20 @@ $('inbox').addEventListener('click', () => run(async () => {
 $('all').addEventListener('click', () => run(() => claim(inbox.unclaimedBattles)));
 $('rewards').addEventListener('click', () => { rewards = true; renderInbox(); });
 $('defenses').addEventListener('click', () => { rewards = false; renderInbox(); });
+function syncMuteButton() {
+  const button = $('mute');
+  const muted = isMuted();
+  button.setAttribute('aria-pressed', String(muted));
+  button.querySelector('use').setAttribute('href', muted ? '#muted' : '#volume');
+  button.lastChild.textContent = muted ? '음소거' : '효과음';
+}
+
+syncMuteButton();
+$('mute').addEventListener('click', () => {
+  toggleMuted();
+  syncMuteButton();
+});
+
 $('compact').addEventListener('click', () => {
   const compact = document.body.classList.toggle('compact');
   $('compact').setAttribute('aria-pressed', String(compact));
@@ -480,6 +558,10 @@ if ('serviceWorker' in navigator) {
 
 function connect() {
   controls();
+  if (busy) {
+    reconnectPending = true;
+    return;
+  }
   run(async () => {
     try { await sync(); }
     catch (e) {

@@ -7,7 +7,76 @@ import { TerrariumDb } from '../src/server/db.js';
 
 const asset = (file: string) => readFileSync('public/' + file, 'utf8');
 
+const screenshots = [
+  {
+    src: './screenshots/desktop-wide.png', sizes: '1280x720', type: 'image/png',
+    form_factor: 'wide', label: '테라리움 배치 보드와 비동기 전투 리플레이',
+  },
+  {
+    src: './screenshots/mobile-narrow.png', sizes: '540x960', type: 'image/png',
+    form_factor: 'narrow', label: '모바일 테라리움 편집 화면',
+  },
+];
+
+const creatures = ['producer', 'predator', 'guardian'].flatMap(role =>
+  [1, 2, 3].map(tier => '/assets/creatures/' + role + '_t' + tier + '.png'));
+
+const effects = {
+  '/assets/fx/fx_slash.png': 256,
+  '/assets/fx/fx_reflect.png': 256,
+  '/assets/fx/fx_spore.png': 128,
+};
+const backgrounds = ['/assets/bg/bg_moss_cave.jpg', '/assets/bg/bg_battle_arena.jpg'];
+const sounds = ['place', 'upgrade', 'attack', 'reflect', 'win', 'loss', 'claim']
+  .map(name => '/assets/sfx/' + name + '.wav');
+
+function jpegDimensions(jpeg: Buffer) {
+  let offset = 2; // Skip SOI, then follow segment lengths up to the first frame.
+  while (jpeg[offset] === 0xff) {
+    while (jpeg[offset] === 0xff) offset++;
+    const marker = jpeg[offset++];
+    if (marker === 0xda || marker === 0xd9) break;
+    const length = jpeg.readUInt16BE(offset);
+    if (length < 2 || offset + length > jpeg.length) throw new Error('Invalid JPEG segment');
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      if (length < 8) throw new Error('Invalid JPEG frame');
+      return [jpeg.readUInt16BE(offset + 5), jpeg.readUInt16BE(offset + 3)];
+    }
+    offset += length;
+  }
+  throw new Error('Missing JPEG frame');
+}
+
 describe('installable web client', () => {
+  it('declares the desktop and mobile install screenshots', () => {
+    expect(JSON.parse(asset('manifest.webmanifest')).screenshots).toEqual(screenshots);
+  });
+
+  it('ships a 1200x630 Open Graph JPEG under 300 KiB', () => {
+    const jpeg = readFileSync('public/og-image.jpg');
+    expect(jpeg.subarray(0, 3).toString('hex')).toBe('ffd8ff');
+    expect(jpegDimensions(jpeg)).toEqual([1200, 630]);
+    expect(jpeg.length).toBeLessThan(300 * 1024);
+  });
+
+  it.each(screenshots)('ships $src as a $sizes PNG', ({ src, sizes }) => {
+    const png = readFileSync('public/' + src);
+    expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect(png.toString('ascii', 12, 16)).toBe('IHDR');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)].join('x')).toBe(sizes);
+  });
+
+  it('declares the deployed Open Graph and large Twitter card', () => {
+    const html = asset('index.html');
+    const image = 'https://terrarium-daemon.qlqlf2226.workers.dev/og-image.jpg';
+    expect(html).toContain('<meta property="og:image:type" content="image/jpeg">');
+    expect(html).toContain('<meta property="og:title" content="테라리움 데몬 · Terrarium Daemon">');
+    expect(html).toContain('<meta property="og:description" content="작은 생태계에 유닛을 배치하고 다른 테라리움에 침공하세요.">');
+    expect(html).toContain(`<meta property="og:image" content="${image}">`);
+    expect(html).toContain('<meta name="twitter:card" content="summary_large_image">');
+    expect(html).toContain(`<meta name="twitter:image" content="${image}">`);
+  });
+
   it('declares standalone, regular and maskable icons with matching PNG dimensions', () => {
     const manifest = JSON.parse(asset('manifest.webmanifest'));
     expect(manifest).toMatchObject({
@@ -32,12 +101,55 @@ describe('installable web client', () => {
     }
   });
 
+  it.each(Object.entries(effects))('ships an RGBA PNG at %s with side length %i', (path, size) => {
+    const png = readFileSync('public' + path);
+    expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([size, size]);
+    expect(png[25]).toBe(6); // IHDR color type for RGBA
+  });
+
+  it.each(creatures)('ships a 256x256 PNG at %s', path => {
+    const png = readFileSync('public' + path);
+    expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([256, 256]);
+  });
+
+  it.each(backgrounds)('ships a 1280x720 JPEG at %s', path => {
+    const jpeg = readFileSync('public' + path);
+    expect(jpeg.subarray(0, 3).toString('hex')).toBe('ffd8ff');
+    expect(jpegDimensions(jpeg)).toEqual([1280, 720]);
+  });
+
+  it.each(sounds)('ships a WAV at %s', path => {
+    const wav = readFileSync('public' + path);
+    expect(wav.length).toBeGreaterThan(1024);
+    expect(wav.subarray(0, 4).toString()).toBe('RIFF');
+    expect(wav.subarray(8, 12).toString()).toBe('WAVE');
+  });
+
+  it('precaches creatures, backgrounds, VFX and sound effects during installation', async () => {
+    const addAll = vi.fn();
+    let install!: (event: { waitUntil: (promise: Promise<void>) => void }) => void;
+    new Script(asset('sw.js')).runInNewContext({
+      caches: { open: async () => ({ addAll }) },
+      self: {
+        addEventListener(name: string, handler: typeof install) {
+          if (name === 'install') install = handler;
+        },
+      },
+    });
+    await new Promise<void>(resolve => install({ waitUntil: resolve }));
+    const paths = [...creatures, ...Object.keys(effects), ...backgrounds, ...sounds, '/sfx.js'].map(path => '.' + path);
+    expect(addAll).toHaveBeenCalledWith(expect.arrayContaining(paths));
+  });
+
   it('keeps scripts and styles external under the static host CSP', () => {
     const html = asset('index.html');
     expect(html).not.toMatch(/<style\b|\s(?:on[\w-]+|style)\s*=/i);
     expect(html.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi))
       .toEqual(['<script type="module" src="app.js"></script>']);
     expect(asset('app.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
+    expect(asset('sfx.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
   });
 
   it('bypasses API, health, cross-origin and non-GET requests before respondWith', () => {
@@ -62,6 +174,25 @@ describe('installable web client', () => {
     events.fetch({ request: new Request(origin + '/app.js'), respondWith });
     expect(respondWith).toHaveBeenCalledOnce();
   });
+
+  it('lets the browser handle byte range requests without serving a full cached response', () => {
+    const origin = 'https://example.test';
+    const events: Record<string, (event: unknown) => void> = {};
+    const fetch = vi.fn();
+    new Script(asset('sw.js')).runInNewContext({
+      URL, fetch, self: {
+        location: { origin },
+        addEventListener(name: string, handler: (event: unknown) => void) { events[name] = handler; },
+      },
+    });
+    const respondWith = vi.fn();
+    events.fetch({
+      request: new Request(origin + '/assets/sfx/place.wav', { headers: { Range: 'bytes=0-9' } }),
+      respondWith,
+    });
+    expect(respondWith).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });
 
 describe('web static hosting', () => {
@@ -78,11 +209,23 @@ describe('web static hosting', () => {
         '/': 'text/html', '/app.js': 'text/javascript', '/style.css': 'text/css',
         '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript',
         '/shared/battle.js': 'text/javascript', '/shared/units.js': 'text/javascript',
+        '/sfx.js': 'text/javascript', '/assets/sfx/place.wav': 'audio/wav',
       })) {
         const response = await app.request(path);
         expect(response.status, path).toBe(200);
         expect(response.headers.get('content-type')?.split(';')[0]).toBe(type);
         expect((await response.text()).length).toBeGreaterThan(0);
+      }
+      const screenshotPaths = screenshots.map(({ src }) => src.slice(1));
+      for (const path of [...creatures, ...Object.keys(effects), ...screenshotPaths]) {
+        const response = await app.request(path);
+        expect(response.status, path).toBe(200);
+        expect(response.headers.get('content-type')?.split(';')[0]).toBe('image/png');
+      }
+      for (const path of [...backgrounds, '/og-image.jpg']) {
+        const response = await app.request(path);
+        expect(response.status, path).toBe(200);
+        expect(response.headers.get('content-type')?.split(';')[0]).toBe('image/jpeg');
       }
       // Encoded separators survive URL normalization and reach the server's path guard.
       for (const path of ['/../package.json', '/..%2Fpackage.json', '/shared/..%2Fserver/app.js']) {

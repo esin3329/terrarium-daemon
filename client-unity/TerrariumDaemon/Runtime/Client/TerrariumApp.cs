@@ -36,6 +36,7 @@ namespace TerrariumDaemon.Client
 
         BoardGrid _myGrid;
         ReplayPlayer _replay;
+        SoundEffects _sfx;
         Text _status, _resources;
         Button _rewardsTab, _defenseTab, _claimAll;
         ScrollRect _inboxScroll;
@@ -60,6 +61,7 @@ namespace TerrariumDaemon.Client
             _board = LoadBoard();
 
             SetupCamera();
+            if (!TryGetComponent(out _sfx)) _sfx = gameObject.AddComponent<SoundEffects>();
             if (GetComponent<DesktopOverlayWindow>() == null) gameObject.AddComponent<DesktopOverlayWindow>();
             BuildUi();
         }
@@ -173,6 +175,25 @@ namespace TerrariumDaemon.Client
 
         // ---------------- UI ----------------
 
+        static void ApplyPanelBackground(Transform panel, string bgName)
+        {
+            var bg = TerrariumAssets.BackgroundSprite(bgName);
+            if (bg == null) return;
+
+            var background = new GameObject("Background", typeof(RectTransform), typeof(Image));
+            var rect = (RectTransform)background.transform;
+            rect.SetParent(panel, false);
+            rect.SetAsFirstSibling();
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = rect.offsetMax = Vector2.zero;
+
+            var image = background.GetComponent<Image>();
+            image.raycastTarget = false;
+            image.sprite = bg;
+            image.color = new Color(0.70f, 0.78f, 0.72f, 0.38f);
+        }
+
         void BuildUi()
         {
             Ui.EnsureEventSystem();
@@ -190,6 +211,7 @@ namespace TerrariumDaemon.Client
             const float cell = 30, gap = 3;
             float gw = BoardGrid.Width(cell, gap), gh = BoardGrid.Height(cell, gap);
             var mine = Ui.Panel(root, "MyTerrarium", 8, 4, gw + 16, RefH - 8, Ui.PanelBg).transform;
+            ApplyPanelBackground(mine, "bg_moss_cave");
             Ui.Label(mine, "내 테라리움  (좌클릭: 역할 · 우클릭: 레벨)", 8, RefH - 26, gw, 16, 11);
             _myGrid = new BoardGrid(mine, 8, 8, cell, gap, true, false, OnCellClicked);
 
@@ -197,7 +219,9 @@ namespace TerrariumDaemon.Client
             float arenaX = gw + 32;
             float arenaW = BoardGrid.Width(24, 2) * 2 + 40 + 16;
             var arena = Ui.Panel(root, "Replay", arenaX, 4, arenaW, RefH - 8, Ui.PanelBg).transform;
+            ApplyPanelBackground(arena, "bg_battle_arena");
             _replay = gameObject.AddComponent<ReplayPlayer>();
+            _replay.Sfx = _sfx;
             _replay.Build(arena, 8, 6);
 
             // 3) Status + actions
@@ -224,6 +248,19 @@ namespace TerrariumDaemon.Client
             var quit = Ui.MakeButton(root, "×", 0, 0, 26, 26, Application.Quit).image.rectTransform;
             quit.anchorMin = quit.anchorMax = quit.pivot = new Vector2(1, 1);
             quit.anchoredPosition = new Vector2(-8, -8);
+
+            var mute = Ui.MakeButton(root, "소리", 0, 0, 56, 26, () => _sfx.ToggleMuted());
+            var rect = mute.image.rectTransform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one;
+            rect.anchoredPosition = new Vector2(-40, -8);
+            var label = mute.GetComponentInChildren<Text>();
+            void RefreshMute()
+            {
+                label.text = _sfx.Muted ? "음소거" : "소리";
+                mute.image.color = _sfx.Muted ? new Color(0.45f, 0.22f, 0.2f, 0.95f) : Ui.ButtonBg;
+            }
+            mute.onClick.AddListener(RefreshMute);
+            RefreshMute();
         }
 
         void OnCellClicked(CellView cell, PointerEventData.InputButton button)
@@ -236,11 +273,13 @@ namespace TerrariumDaemon.Client
                 int level = existing != null ? existing.level : 1;
                 _board.units.Remove(existing);
                 if (next < Roles.All.Length) _board.units.Add(UnitTemplates.Create(Roles.All[next], level, cell.X, cell.Y));
+                if (_sfx != null) _sfx.Play("place");
             }
             else if (button == PointerEventData.InputButton.Right && existing != null)
             {
                 int level = existing.level % UnitTemplates.MaxLevel + 1;
                 _board.units[_board.units.IndexOf(existing)] = UnitTemplates.Create(existing.role, level, cell.X, cell.Y);
+                if (_sfx != null) _sfx.Play("upgrade");
             }
             else return;
 
@@ -417,7 +456,7 @@ namespace TerrariumDaemon.Client
         void PlayReplay(BattleReplay b, bool mine)
         {
             string title = mine ? "나 → " + b.defenderId : b.attackerId + " → 나";
-            _replay.Play(title, b.attackerBoard, b.defenderBoard, b.rngSeed, b.winnerSide);
+            _replay.Play(title, b.attackerBoard, b.defenderBoard, b.rngSeed, b.winnerSide, mine);
         }
 
         async Task ClaimReward(BattleReplay b)
@@ -432,6 +471,7 @@ namespace TerrariumDaemon.Client
         Task Claim(BattleReplay b) => Guard("보상 수령", async () =>
         {
             await ClaimReward(b);
+            if (_sfx != null) _sfx.Play("claim");
             await LoadInbox();
         });
 
@@ -456,6 +496,7 @@ namespace TerrariumDaemon.Client
             finally
             {
                 // Both claimed and stale rows are resolved, even when the refresh fails.
+                if (claimed > 0 && _sfx != null) _sfx.Play("claim");
                 rewards.RemoveRange(0, claimed + skipped);
                 try { await LoadInbox(); }
                 catch (ApiException e)

@@ -1,8 +1,22 @@
-const CACHE = 'terrarium-daemon-v1';
+const CACHE = 'terrarium-daemon-v7';
 const SHELL = [
+  './assets/fx/fx_slash.png', './assets/fx/fx_reflect.png', './assets/fx/fx_spore.png',
+  './sfx.js', './assets/sfx/place.wav', './assets/sfx/upgrade.wav',
+  './assets/sfx/attack.wav', './assets/sfx/reflect.wav', './assets/sfx/win.wav',
+  './assets/sfx/loss.wav', './assets/sfx/claim.wav',
   './', './index.html', './style.css', './app.js', './manifest.webmanifest', './favicon.svg',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png', './shared/battle.js', './shared/units.js',
+  './assets/bg/bg_moss_cave.jpg', './assets/bg/bg_battle_arena.jpg',
+  './assets/creatures/producer_t1.png',
+  './assets/creatures/producer_t2.png',
+  './assets/creatures/producer_t3.png',
+  './assets/creatures/predator_t1.png',
+  './assets/creatures/predator_t2.png',
+  './assets/creatures/predator_t3.png',
+  './assets/creatures/guardian_t1.png',
+  './assets/creatures/guardian_t2.png',
+  './assets/creatures/guardian_t3.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -22,7 +36,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin ||
+  if (request.method !== 'GET' || request.headers.has('range') || url.origin !== self.location.origin ||
       url.pathname === '/api' || url.pathname.startsWith('/api/') || url.pathname === '/health') {
     return;
   }
