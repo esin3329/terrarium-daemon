@@ -4,6 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>테라리움 데몬 · Terrarium Daemon</title>
+  <meta name="description" content="작은 생태계에 유닛을 배치하고 다른 테라리움에 침공하세요.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://terrarium-daemon.qlqlf2226.workers.dev/">
+  <meta property="og:title" content="테라리움 데몬 · Terrarium Daemon">
+  <meta property="og:description" content="작은 생태계에 유닛을 배치하고 다른 테라리움에 침공하세요.">
+  <meta property="og:image" content="https://terrarium-daemon.qlqlf2226.workers.dev/og-image.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="테라리움 데몬 · Terrarium Daemon">
+  <meta name="twitter:description" content="작은 생태계에 유닛을 배치하고 다른 테라리움에 침공하세요.">
+  <meta name="twitter:image" content="https://terrarium-daemon.qlqlf2226.workers.dev/og-image.jpg">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -14,6 +27,8 @@
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" class="symbols">
+  <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
+  <symbol id="muted" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6"/></symbol>
   <symbol id="leaf" viewBox="0 0 24 24"><path d="M12 22v-7Q1 15 2 5q10 0 10 10 0-12 10-13 1 11-10 13"/></symbol>
   <symbol id="dots" viewBox="0 0 24 24"><circle cx="8" cy="8" r="5"/><circle cx="17" cy="15" r="4"/><circle cx="6" cy="19" r="2"/><circle cx="19" cy="4" r="1.5"/></symbol>
   <symbol id="bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 10-13h-8z"/></symbol>
@@ -28,7 +43,8 @@
   <header>
     <div class="line identity"><span id="connection"></span><span id="guest">게스트</span></div>
     <h1><img src="favicon.svg" alt="">테라리움 데몬<small>TERRARIUM DAEMON</small></h1>
-    <div class="line"><button id="compact" aria-pressed="false"><svg><use href="#screen"/></svg>컴팩트 바</button>
+    <div class="line"><button id="mute" aria-pressed="false" aria-label="효과음 음소거"><svg><use href="#volume"/></svg>효과음</button>
+      <button id="compact" aria-pressed="false"><svg><use href="#screen"/></svg>컴팩트 바</button>
       <button id="install"><svg><use href="#download"/></svg>앱 설치</button></div>
   </header>
   <section class="hud" aria-label="자원과 행동">
@@ -48,7 +64,17 @@
         <button aria-pressed="false">레벨 +1</button><button aria-pressed="false">레벨 -1</button><button aria-pressed="false">지우기</button>
       </div>
       <div class="line hint"><span>전열 · 방어 +10%</span><span>좌클릭으로 편집 · 우클릭으로 레벨 순환</span></div>
-      <div id="board" class="grid"></div>
+      <div class="board-stage">
+        <div id="board" class="grid"></div>
+        <div class="spores" aria-hidden="true">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+        </div>
+      </div>
       <div class="line legend"><span class="PRODUCER">생 · 생산자</span><span class="PREDATOR">포 · 포식자</span><span class="GUARDIAN">방 · 수호자</span></div>
       <div class="inspect line"><div id="unit"></div><div><b id="cost"></b><small id="afford"></small></div></div>
     </section>

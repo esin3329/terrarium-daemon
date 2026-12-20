@@ -221,6 +221,7 @@ export function createApp({
       offlineYield,
       totals: { biomass: row.biomass, spores: row.spores },
       syncedAt: row.last_synced_at,
+      raidCooldownSeconds: row.last_raid_at > 0 ? Math.max(0, row.last_raid_at + raidCooldownSec - nowSec) : 0,
     });
   });
 
@@ -235,7 +236,7 @@ export function createApp({
       return c.json({ error: 'RAID_COOLDOWN', retryAfterSeconds: result.retryAfterSeconds }, 429);
     }
     const { status, ...raid } = result;
-    return c.json(raid);
+    return c.json({ ...raid, raidCooldownSeconds: raidCooldownSec });
   });
 
   app.get('/api/v1/inbox/:userId', (c) => {
@@ -304,6 +305,7 @@ const mime: Record<string, string> = {
   '.webmanifest': 'application/manifest+json',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.wav': 'audio/wav',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',

@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -146,6 +147,9 @@ namespace TerrariumDaemon.Client
         float _size;
         Color _base;
         bool _dead;
+        Image _mote, _hit;
+        Text _popup;
+        Coroutine _hitRoutine;
 
         public static CellView Create(Transform parent, int x, int y, float px, float py, float size, bool interactive)
         {
@@ -163,12 +167,25 @@ namespace TerrariumDaemon.Client
             var fill = Ui.Panel(hpBack.transform, "HpFill", 0, 0, size - 4, 3, new Color(0.95f, 0.85f, 0.3f, 1f));
             fill.raycastTarget = false;
             cell._hpFill = fill.rectTransform;
+            // One mote per column on the editable board only.
+            if (interactive && y == (x * 3 + 1) % Shared.BattleEngine.GridRows)
+            {
+                var spore = TerrariumAssets.FxSprite("fx_spore");
+                if (spore != null)
+                {
+                    cell._mote = Ui.Panel(bg.transform, "Spore", 0, 0, size * .32f, size * .32f, Color.clear);
+                    cell._mote.sprite = spore;
+                    cell._mote.raycastTarget = false;
+                }
+            }
             cell.Show(null, 0, 0, 0);
             return cell;
         }
 
         public void Show(string role, int level, int hp, int maxHp)
         {
+            StopHitFx();
+            _sprite.rectTransform.localScale = Vector3.one;
             var rc = Ui.RoleColor(role);
             var sprite = TerrariumAssets.CreatureSprite(role, level);
             bool hasArt = sprite != null;
@@ -198,9 +215,78 @@ namespace TerrariumDaemon.Client
         public void Restore(bool dead)
         {
             _dead = dead;
+            if (dead) _sprite.rectTransform.localScale = Vector3.one;
             _bg.color = dead ? new Color(0.15f, 0.15f, 0.15f, 0.7f) : _base;
             _sprite.color = dead ? new Color(0.35f, 0.35f, 0.35f, 0.6f) : Color.white;
         }
+
+        void Update()
+        {
+            if (_sprite != null && _sprite.enabled && !_dead)
+            {
+                float s = 1f + 0.035f * Mathf.Sin(Time.unscaledTime * 2.4f + X * 0.7f + Y * 1.1f);
+                _sprite.rectTransform.localScale = new Vector3(s, s, 1f);
+            }
+            if (_mote != null)
+            {
+                float t = Mathf.Repeat(Time.unscaledTime / (7f + X) + X * .37f, 1f);
+                _mote.rectTransform.anchoredPosition = _size * new Vector2(.34f + .2f * Mathf.Sin(t * 6f), .68f * t);
+                _mote.color = new Color(1f, 1f, 1f, .6f * Mathf.Sin(t * Mathf.PI));
+            }
+        }
+
+        public void PlayHitFx(string fxName, string popupText, Color popupColor)
+        {
+            if (!Application.isPlaying || !gameObject.activeInHierarchy || !isActiveAndEnabled) return;
+            StopHitFx();
+            // Grid cells are positioned absolutely. Draw this hit above adjacent cells.
+            transform.SetAsLastSibling();
+            var sprite = TerrariumAssets.FxSprite(fxName);
+            if (sprite != null)
+            {
+                if (_hit == null)
+                {
+                    float pad = _size * .14f;
+                    _hit = Ui.Panel(transform, "Hit", -pad, -pad, _size + 2 * pad, _size + 2 * pad, Color.white);
+                    _hit.raycastTarget = false;
+                }
+                _hit.sprite = sprite;
+                _hit.enabled = true;
+            }
+            if (_popup == null)
+            {
+                _popup = Ui.Label(transform, "", 0, 0, _size, 20, 12, TextAnchor.MiddleCenter);
+                _popup.fontStyle = FontStyle.Bold;
+                _popup.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(1, -1);
+            }
+            _popup.transform.SetAsLastSibling();
+            _popup.text = popupText;
+            _popup.enabled = true;
+            _hitRoutine = StartCoroutine(AnimateHit(popupColor));
+        }
+
+        IEnumerator AnimateHit(Color color)
+        {
+            for (float t = 0; t < 1f; t += Time.unscaledDeltaTime / .42f)
+            {
+                if (_hit != null && _hit.enabled) _hit.color = new Color(1f, 1f, 1f, 1f - t);
+                _popup.rectTransform.anchoredPosition = new Vector2(0, _size * .5f + 18f * t);
+                _popup.color = new Color(color.r, color.g, color.b, color.a * (1f - t * t));
+                yield return null;
+            }
+            _hitRoutine = null;
+            StopHitFx();
+        }
+
+        void StopHitFx()
+        {
+            if (_hitRoutine != null) StopCoroutine(_hitRoutine);
+            _hitRoutine = null;
+            if (_hit != null) _hit.enabled = false;
+            if (_popup != null) _popup.enabled = false;
+        }
+
+        void OnDisable() => StopHitFx();
 
         public void OnPointerClick(PointerEventData e) { if (Clicked != null) Clicked(this, e.button); }
     }
