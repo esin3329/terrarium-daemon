@@ -66,7 +66,7 @@ npm run cf:deploy    # 실제 배포
 | --- | --- | --- |
 | GET | `/health` | 인증 없이 서버 상태와 시각 확인 |
 | POST | `/api/v1/terrarium/sync` | `{ board }`로 배치 저장, 전투력과 자원 정산 결과 반환 |
-| POST | `/api/v1/battles/raid` | `{}`로 전투력 ±15% 이내 상대를 찾고 없으면 ±30%까지 확대. 상대가 없으면 404, 대기 시간 중이면 429와 `Retry-After` 반환 |
+| POST | `/api/v1/battles/raid` | `{}`로 전투력 ±15% 이내 상대를 찾고 없으면 ±30%까지 확대. 성공 시 동기화 응답과 동일하게 다음 침공까지 남은 초를 `raidCooldownSeconds`로 반환. 상대가 없으면 404, 대기 시간 중이면 429와 `Retry-After` 반환 |
 | GET | `/api/v1/inbox/:userId` | 본인의 미수령 침공 보상과 최근 24시간 방어 기록 조회 |
 | POST | `/api/v1/inbox/claim` | `{ battleId }`로 보상 수령. 중복 또는 대상이 없는 경우 409 반환 |
 

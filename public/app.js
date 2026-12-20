@@ -77,6 +77,7 @@ try {
 } catch { /* A fresh sync will restore the resource display. */ }
 let totals = snapshot?.totals ?? STARTER_BUDGET;
 let busy = false;
+let reconnectPending = false;
 let cooldown = 0;
 let editTimer;
 let selected = GRID_COLS;
@@ -280,13 +281,23 @@ async function run(action) {
         status('인증 만료 · 새 게스트로 연결했어요. 다시 시도해 주세요.');
       } catch { status('인증 만료 · 다시 연결해 주세요.'); }
     } else {
-      if (e.status === 429 && e.error === 'RAID_COOLDOWN') cooldown = seconds() + e.retryAfterSeconds;
+      if (e.status === 429 && e.error === 'RAID_COOLDOWN') updateCooldown(e.retryAfterSeconds);
       status(errors[e.error] ?? '요청을 완료하지 못했어요. 연결을 확인해 주세요.');
     }
   } finally {
     busy = false;
     controls();
+    if (reconnectPending) {
+      reconnectPending = false;
+      if (navigator.onLine) connect();
+    }
   }
+}
+
+function updateCooldown(remaining) {
+  if (!Number.isInteger(remaining) || remaining < 0) return;
+  cooldown = seconds() + remaining;
+  hud();
 }
 
 async function sync() {
@@ -294,6 +305,7 @@ async function sync() {
   if (validateBoard(board).length) throw new Error('INVALID_BOARD');
   const revision = boardRevision;
   const result = await request('terrarium/sync', { board });
+  updateCooldown(result.raidCooldownSeconds);
   syncedRevision = revision;
   totals = result.totals;
   snapshot = { userId, board: result.board, syncedAt: result.syncedAt };
@@ -316,11 +328,13 @@ async function loadInbox() {
 async function raid() {
   const revision = boardRevision;
   if (syncedRevision !== revision) await sync();
+  if (cooldown > seconds()) return status(errors.RAID_COOLDOWN);
   if (boardRevision !== revision) {
     status('배치가 변경되어 침공을 취소했어요. 다시 시도해 주세요.');
     return;
   }
   const result = await request('battles/raid', {});
+  updateCooldown(result.raidCooldownSeconds);
   status(`침공 ${result.outcome.winnerSide === 'ATTACKER' ? '성공' : '실패'} · 상대 전투력 ${result.defenderPower}`);
   rewards = true;
   await loadInbox();
@@ -410,6 +424,23 @@ function clearReplay() {
   $('again').onclick = $('skip').onclick = null;
 }
 
+function spawnFx(cell, kind, text) {
+  for (const old of cell.querySelectorAll('.fx-overlay,.dmg-pop')) old.remove();
+  const overlay = node('img', undefined, 'fx-overlay fx-' + kind);
+  overlay.src = 'assets/fx/fx_' + kind + '.png';
+  overlay.alt = '';
+  const popup = node('span', text, kind === 'reflect' ? 'dmg-pop reflect-pop' : 'dmg-pop');
+  for (const el of [overlay, popup]) {
+    el.setAttribute('aria-hidden', 'true');
+    const fallback = setTimeout(() => el.remove(), 700);
+    el.addEventListener('animationend', () => {
+      clearTimeout(fallback);
+      el.remove();
+    }, { once: true });
+    cell.append(el);
+  }
+}
+
 function play(battle) {
   clearReplay();
   const { attackerBoard, defenderBoard, rngSeed } = battle;
@@ -428,17 +459,22 @@ function play(battle) {
   let previous = performance.now();
   let index = 0;
 
-  function advance(end) {
+  function advance(end, skipping = false) {
     const startIndex = index;
+    const animated = !skipping && end - startIndex <= 2;
     while (index < end) {
       const step = steps[index++];
-      if (end - startIndex <= 2) {
-        playSfx('attack');
-        if (step.reflected > 0) playSfx('reflect');
-      }
       const attacking = step.actorSide === 'ATTACKER';
       const actor = (attacking ? attack : defense).get(step.actorId);
       const target = (attacking ? defense : attack).get(step.targetId);
+      if (animated) {
+        playSfx('attack');
+        spawnFx(target.cell, 'slash', '-' + step.damage);
+        if (step.reflected > 0) {
+          playSfx('reflect');
+          spawnFx(actor.cell, 'reflect', '반사 -' + step.reflected);
+        }
+      }
       for (const el of $('arena').querySelectorAll('.actor,.target')) el.classList.remove('actor', 'target');
       actor.cell.classList.add('actor');
       target.cell.classList.add('target');
@@ -469,7 +505,7 @@ function play(battle) {
     if (end > index) advance(end);
     if (index < steps.length) frame = requestAnimationFrame(animate);
   }
-  $('skip').onclick = () => { cancelAnimationFrame(frame); advance(steps.length); };
+  $('skip').onclick = () => { cancelAnimationFrame(frame); advance(steps.length, true); };
   $('again').onclick = () => play(battle);
   frame = requestAnimationFrame(animate);
   $('arena').scrollIntoView({ block: 'nearest' });
@@ -522,6 +558,10 @@ if ('serviceWorker' in navigator) {
 
 function connect() {
   controls();
+  if (busy) {
+    reconnectPending = true;
+    return;
+  }
   run(async () => {
     try { await sync(); }
     catch (e) {

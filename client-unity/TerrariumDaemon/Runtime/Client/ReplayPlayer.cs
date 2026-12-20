@@ -71,7 +71,13 @@ namespace TerrariumDaemon.Client
                 var targetCell = targetGrid.CellFor(e.targetId);
 
                 if (actorCell != null) actorCell.Flash(yellow);
-                if (targetCell != null) targetCell.Flash(red);
+                if (targetCell != null)
+                {
+                    targetCell.Flash(red);
+                    targetCell.PlayHitFx("fx_slash", "-" + e.damage, new Color(1f, 0.52f, 0.45f, 1f));
+                }
+                if (e.reflected > 0 && actorCell != null)
+                    actorCell.PlayHitFx("fx_reflect", "반사 -" + e.reflected, new Color(0.55f, 0.88f, 1f, 1f));
                 targetGrid.SetHp(e.targetId, e.targetRemainingHp);
                 actorGrid.SetHp(e.actorId, e.actorRemainingHp);
                 _line.text = e.tick + "틱  " + (atk ? "공격" : "방어") + " " + e.actorId + " → " + e.targetId + "  -" + e.damage +

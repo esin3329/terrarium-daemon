@@ -21,6 +21,12 @@ namespace TerrariumDaemon.Client
             return LoadSpriteResource("TerrariumDaemon/Bg/" + name);
         }
 
+        public static Sprite FxSprite(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            return LoadSpriteResource("TerrariumDaemon/Fx/" + name);
+        }
+
         internal static Sprite LoadSpriteResource(string resourcePath)
         {
             if (Sprites.TryGetValue(resourcePath, out var cached) && cached != null) return cached;

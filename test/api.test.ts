@@ -192,14 +192,19 @@ describe('raid → inbox → claim', () => {
   });
 
   it('persists cooldown through sync and accepts another raid at the boundary', async () => {
-    expect((await post(raidPath, {})).status).toBe(200);
-    await post(sync, { board: boardA });
+    const first = await post(raidPath, {});
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ raidCooldownSeconds: 30 });
+    expect(await (await post(sync, { board: boardA })).json()).toMatchObject({ raidCooldownSeconds: 30 });
     const second = await post(raidPath, {});
     expect(second.status).toBe(429);
     expect(second.headers.get('Retry-After')).toBe('30');
     expect(await second.json()).toEqual({ error: 'RAID_COOLDOWN', retryAfterSeconds: 30 });
     expect(db.getUnclaimedRewards('alice')).toHaveLength(1);
-    clock += 30;
+    clock += 7;
+    expect(await (await post(sync, { board: boardA })).json()).toMatchObject({ raidCooldownSeconds: 23 });
+    clock += 23;
+    expect(await (await post(sync, { board: boardA })).json()).toMatchObject({ raidCooldownSeconds: 0 });
     expect((await post(raidPath, {})).status).toBe(200);
   });
 
