@@ -310,6 +310,7 @@ async function run(action) {
     if (e.status === 401 && e.error === 'UNAUTHORIZED') {
       clearTimeout(editTimer);
       token = inbox = snapshot = null;
+      $('receipt').hidden = true;
       undoBoard = null;
       syncedRevision = -1;
       cooldown = 0;
@@ -386,6 +387,10 @@ async function raid() {
 
 async function claim(battles) {
   let received = 0;
+  let biomass = 0;
+  let spores = 0;
+  const receipt = $('receipt');
+  receipt.hidden = true;
   let stale = false;
   for (const { battleId } of battles) {
     try {
@@ -393,6 +398,12 @@ async function claim(battles) {
       totals = result.totals;
       persistSnapshot();
       received++;
+      biomass += result.biomass;
+      spores += result.spores;
+      receipt.replaceChildren(node('strong', `최근 수령 · ${received}건`),
+        node('span', `바이오매스 +${fmt(biomass)} · 포자 +${fmt(spores)}`));
+      receipt.hidden = false;
+      hud();
       if (received === 1) playSfx('claim');
     } catch (e) {
       if (e.status !== 409 || e.error !== 'ALREADY_CLAIMED_OR_NOT_FOUND') throw e;
@@ -456,6 +467,7 @@ function team(element, teamBoard, mirror) {
 }
 
 function clearReplay() {
+  $('verdict').hidden = true;
   $('report').hidden = true;
   $('report').open = false;
   $('stats').replaceChildren();
@@ -560,11 +572,16 @@ function play(battle) {
     $('timeline').value = index;
     if (index === steps.length) {
       if (match) showReport(battle, outcome);
-      const viewerWon = battle.attackerId === userId ? outcome.winnerSide === 'ATTACKER'
-        : battle.defenderId === userId ? outcome.winnerSide === 'DEFENDER'
-        : outcome.winnerSide === 'ATTACKER';
+      const attacking = battle.attackerId === userId;
+      const viewerWon = battle.winnerSide === (attacking ? 'ATTACKER' : 'DEFENDER');
+      const verdict = $('verdict');
+      verdict.classList.toggle('loss', !viewerWon);
+      const title = (attacking ? '침공 ' : '방어 ') + (viewerWon ? '승리' : '패배');
+      verdict.replaceChildren(node('strong', title),
+        node('span', match ? `${outcome.totalTicks}턴 · 내 진영 ${attacking ? outcome.attackerSurvivors : outcome.defenderSurvivors}명 생존` : '서버 판정'));
+      verdict.hidden = false;
       playSfx(viewerWon ? 'win' : 'loss');
-      log.append(node('b', `${outcome.winnerSide === 'ATTACKER' ? '공격' : '방어'} 진영 승리 · ${outcome.totalTicks}턴`));
+      log.append(node('b', match ? `${outcome.winnerSide === 'ATTACKER' ? '공격' : '방어'} 진영 승리 · ${outcome.totalTicks}턴` : '리플레이와 서버 판정이 다릅니다.'));
       $('skip').disabled = true;
     }
     log.scrollTop = log.scrollHeight;
