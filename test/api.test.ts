@@ -88,6 +88,17 @@ it('widens matchmaking for a 23% gap only when no close opponent exists', async 
 });
 
 describe('POST /api/v1/terrarium/sync', () => {
+  it('uses the same server sample for the preview anchor and settlement', async () => {
+    let timeMs = clock * 1000 + 700;
+    app = createApp({ db, nowMs: () => timeMs });
+    const first = await (await post(sync, { board: boardA })).json();
+    expect(first).toMatchObject({ syncedAt: clock, syncedAtMs: timeMs });
+    timeMs += 74313;
+    const second = await (await post(sync, { board: boardA, syncedAtMs: 0, idleOriginMs: 0 })).json();
+    expect(second).toMatchObject({ syncedAt: clock + 75, syncedAtMs: timeMs });
+    expect(second.offlineYield).toEqual(calculateOfflineYield(boardA, clock, clock + 75));
+  });
+
   it('creates a snapshot with zero offline yield on first sync', async () => {
     const res = await post(sync, { userId: 'alice', board: boardA });
     expect(res.status).toBe(200);

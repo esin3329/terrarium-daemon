@@ -94,12 +94,27 @@ export function calculateOfflineYield(board: TerrariumBoard, lastSyncedAtSec: nu
   };
 }
 
-/** Estimate only from two readings of the same device clock, never a server timestamp. */
+/** Device time corresponding to the start of the last credited server second.
+ * Project the next sync at the same latency: half an RTT for the previous
+ * reply, half for the next request. Don't extrapolate from a stalled sync.
+ */
+export function idleClockOrigin(
+  receivedAtMs: number, roundTripMs: number, syncedAt: number, syncedAtMs?: number,
+): number {
+  if (syncedAtMs == null || !Number.isSafeInteger(syncedAtMs) || Math.floor(syncedAtMs / 1000) !== syncedAt) {
+    return receivedAtMs;
+  }
+  const phaseMs = syncedAtMs - syncedAt * 1000;
+  const latencyMs = roundTripMs >= 0 && roundTripMs < 2000 ? Math.round(roundTripMs) : 0;
+  return receivedAtMs - phaseMs - latencyMs;
+}
+
+/** Old cached snapshots only have the uncorrected receipt time. */
 export function estimateOfflineYield(
-  snapshot: { board: TerrariumBoard; receivedAtMs?: number } | null,
+  snapshot: { board: TerrariumBoard; receivedAtMs?: number; idleOriginMs?: number } | null,
   nowMs: number,
 ): OfflineYield | null {
-  const start = snapshot?.receivedAtMs;
+  const start = snapshot?.idleOriginMs ?? snapshot?.receivedAtMs;
   if (!snapshot || typeof start !== 'number' || !Number.isSafeInteger(start)) return null;
   return calculateOfflineYield(snapshot.board, 0, Math.floor((nowMs - start) / 1000));
 }

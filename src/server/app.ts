@@ -43,6 +43,8 @@ export interface AppDeps {
   corsOrigin?: string | string[];
   /** Server clock in Unix seconds. Injected so tests can move time; clients never supply it. */
   now?: () => number;
+  /** High-resolution alternative for testing sub-second sync boundaries. */
+  nowMs?: () => number;
   /** Seed source; injectable for tests. */
   newSeed?: () => number;
   raidCooldownSec?: number;
@@ -133,13 +135,15 @@ function toReplay(b: BattleRow) {
 export function createApp({
   db, staticDir, sharedDir,
   corsOrigin = process.env.CORS_ORIGIN,
-  now = () => Math.floor(Date.now() / 1000),
+  now: secondsClock,
+  nowMs = secondsClock ? () => secondsClock() * 1000 : Date.now,
   newSeed,
   raidCooldownSec = Number(process.env.RAID_COOLDOWN_SEC ?? 300),
   trustProxy = process.env.TRUST_PROXY === 'true',
   trustCloudflare = false,
   rateLimit = { windowSec: 60, maxRequests: 60 },
 }: AppDeps) {
+  const now = () => Math.floor(nowMs() / 1000);
   if (!Number.isInteger(raidCooldownSec) || raidCooldownSec < 0) throw new RangeError('Invalid raid cooldown');
   const seed = newSeed ?? (() => crypto.randomInt(1, 2_147_483_647));
   const app = new Hono<{ Variables: { userId: string } }>();
@@ -210,7 +214,9 @@ export function createApp({
     const problems = validateBoard(board);
     if (problems.length) return c.json({ error: 'INVALID_BOARD', details: problems }, 400);
 
-    const nowSec = now();
+    // Sample once so the preview and the persisted cutoff agree even at rollover.
+    const syncedAtMs = nowMs();
+    const nowSec = Math.floor(syncedAtMs / 1000);
     const powerRating = computePowerRating(board);
     const { row, offlineYield } = db.syncSnapshot(userId, board, powerRating, nowSec);
 
@@ -221,6 +227,7 @@ export function createApp({
       offlineYield,
       totals: { biomass: row.biomass, spores: row.spores },
       syncedAt: row.last_synced_at,
+      syncedAtMs,
       progress: db.getProgress(userId, nowSec),
       raidCooldownSeconds: row.last_raid_at > 0 ? Math.max(0, row.last_raid_at + raidCooldownSec - nowSec) : 0,
     });
