@@ -63,7 +63,8 @@
         <button aria-pressed="true"><svg><use href="#refresh"/></svg>역할 순환</button>
         <button aria-pressed="false">레벨 +1</button><button aria-pressed="false">레벨 -1</button><button aria-pressed="false">지우기</button>
       </div>
-      <div class="line hint"><span>전열 · 방어 +10%</span><span>좌클릭으로 편집 · 우클릭으로 레벨 순환</span></div>
+      <div class="line hint"><span>전열 · 방어 +10%</span><button id="undo" disabled>한 단계 되돌리기</button></div>
+      <div id="preview" role="status"></div>
       <div class="board-stage">
         <div id="board" class="grid"></div>
         <div class="spores" aria-hidden="true">
