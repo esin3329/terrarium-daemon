@@ -21,6 +21,7 @@ namespace TerrariumDaemon.Client
         Coroutine _running;
 
         public bool IsPlaying => _running != null;
+        public SoundEffects Sfx { get; set; }
 
         public void Build(Transform panel, float x, float y)
         {
@@ -40,16 +41,16 @@ namespace TerrariumDaemon.Client
             _progress = fill.rectTransform;
         }
 
-        public void Play(string title, TerrariumBoard attackerBoard, TerrariumBoard defenderBoard, int seed, string expectedWinner)
+        public void Play(string title, TerrariumBoard attackerBoard, TerrariumBoard defenderBoard, int seed, string expectedWinner, bool viewerIsAttacker = true)
         {
             var outcome = BattleEngine.ResolveAsyncBattle(attackerBoard, defenderBoard, seed);
             if (expectedWinner != null && outcome.winnerSide != expectedWinner)
                 Debug.LogWarning("[Replay] Local engine disagrees with the server result. Engine versions may differ.");
             if (_running != null) StopCoroutine(_running);
-            _running = StartCoroutine(Run(title, attackerBoard, defenderBoard, outcome, expectedWinner));
+            _running = StartCoroutine(Run(title, attackerBoard, defenderBoard, outcome, expectedWinner, viewerIsAttacker));
         }
 
-        IEnumerator Run(string title, TerrariumBoard atkBoard, TerrariumBoard defBoard, AsyncBattleOutcome o, string expectedWinner)
+        IEnumerator Run(string title, TerrariumBoard atkBoard, TerrariumBoard defBoard, AsyncBattleOutcome o, string expectedWinner, bool viewerIsAttacker)
         {
             _attacker.ShowBoard(atkBoard);
             _defender.ShowBoard(defBoard);
@@ -61,6 +62,8 @@ namespace TerrariumDaemon.Client
             for (int i = 0; i < o.log.Count; i++)
             {
                 var e = o.log[i];
+                if (Sfx != null) Sfx.Play("attack", 0.75f);
+                if (e.reflected > 0 && Sfx != null) Sfx.Play("reflect", 0.85f);
                 bool atk = e.actorSide == Sides.Attacker;
                 var actorGrid = atk ? _attacker : _defender;
                 var targetGrid = atk ? _defender : _attacker;
@@ -68,7 +71,13 @@ namespace TerrariumDaemon.Client
                 var targetCell = targetGrid.CellFor(e.targetId);
 
                 if (actorCell != null) actorCell.Flash(yellow);
-                if (targetCell != null) targetCell.Flash(red);
+                if (targetCell != null)
+                {
+                    targetCell.Flash(red);
+                    targetCell.PlayHitFx("fx_slash", "-" + e.damage, new Color(1f, 0.52f, 0.45f, 1f));
+                }
+                if (e.reflected > 0 && actorCell != null)
+                    actorCell.PlayHitFx("fx_reflect", "반사 -" + e.reflected, new Color(0.55f, 0.88f, 1f, 1f));
                 targetGrid.SetHp(e.targetId, e.targetRemainingHp);
                 actorGrid.SetHp(e.actorId, e.actorRemainingHp);
                 _line.text = e.tick + "틱  " + (atk ? "공격" : "방어") + " " + e.actorId + " → " + e.targetId + "  -" + e.damage +
@@ -82,6 +91,8 @@ namespace TerrariumDaemon.Client
             }
 
             bool won = o.winnerSide == Sides.Attacker;
+            bool viewerWon = viewerIsAttacker ? won : o.winnerSide == Sides.Defender;
+            if (Sfx != null) Sfx.Play(viewerWon ? "win" : "loss");
             _line.text = (won ? "침공 성공" : "방어 성공") + "  ·  보상 바이오매스 " + o.rewardBiomass + " / 포자 " + o.rewardSpores +
                          (expectedWinner != null && expectedWinner != o.winnerSide ? "  ·  ⚠ 서버 결과와 다름" : "");
             _running = null;
