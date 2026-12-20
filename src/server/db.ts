@@ -88,7 +88,8 @@ export class TerrariumDb extends SqliteStoreBase implements TerrariumStore {
    */
   claimBattleReward(
     battleId: string,
-    userId: string
+    userId: string,
+    nowSec = Math.floor(Date.now() / 1000)
   ): { claimed: false } | { claimed: true; biomass: number; spores: number; totals: { biomass: number; spores: number } } {
     const tx = this.db.transaction(() => {
       const updated = this.db
@@ -106,6 +107,7 @@ export class TerrariumDb extends SqliteStoreBase implements TerrariumStore {
         .prepare(`UPDATE terrarium_snapshots SET biomass = biomass + ?, spores = spores + ? WHERE user_id = ?`)
         .run(battle.reward_biomass, battle.reward_spores, userId);
       if (credited.changes !== 1) throw new Error('attacker snapshot missing during claim'); // rolls back
+      this.countActivity(userId, nowSec, 'claim');
 
       const snap = this.getSnapshot(userId)!;
       return {

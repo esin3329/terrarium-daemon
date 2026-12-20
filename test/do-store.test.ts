@@ -141,6 +141,9 @@ describe('Durable Object SQLite contract', () => {
     const claim = () => post('inbox/claim', { battleId }, token);
     const results = await Promise.all([claim(), claim()]);
     expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(db.getProgress('alice', now).daily).toEqual({
+      raids: 1, wins: Number(outcome.winnerSide === 'ATTACKER'), claims: 1,
+    });
     expect(db.getSnapshot('alice')).toMatchObject({
       biomass: before.biomass + outcome.rewardBiomass, spores: before.spores + outcome.rewardSpores,
     });
@@ -166,6 +169,7 @@ describe('Durable Object SQLite contract', () => {
     expect(tick().checked).toBe(0);
     now += AUTO_RAID_INTERVAL_SEC;
     expect(tick()).toEqual({ checked: 2, executed: 2, skippedNoOpponent: 0 });
+    expect(db.getProgress('alice', now).lifetime.raids).toBe(0);
     expect(tick().checked).toBe(0);
     db.claimBattleReward(db.getUnclaimedRewards('alice')[0].battle_id, 'alice');
     expect(db.pruneOldBattles(now + 7 * 86400)).toBe(0);

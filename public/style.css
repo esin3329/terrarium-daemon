@@ -75,6 +75,14 @@ section,dialog { min-width: 0; border: 1px solid #2d513c; border-radius: 16px; b
 #settlement button { width: 100% }
 #upkeep { color: var(--muted); font-size: 13px }
 .compact .journey { display: none }
+#goals { padding: 10px 16px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; background: #101f17 }
+#goal-summary { color: #b7e8c4; font-weight: 700; cursor: pointer }
+.goal-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,270px),1fr)); gap: 16px; margin-top: 12px }
+.goal-grid ul { padding: 0; list-style: none }
+.goal-grid li { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; margin: 10px 0 }
+.goal-grid progress { grid-column: 1 / -1; width: 100%; height: 5px }
+.goal-grid .earned,.goal-grid .earned progress { color: var(--gold) }
+.compact #goals { display: none }
 .layout { display: grid; grid-template-columns: 1.52fr 1fr; gap: 16px; grid-template-rows: auto 1fr }
 .editor {
   grid-row: span 2;
