@@ -4,6 +4,7 @@ import {
   MAX_TICKS,
   REWARDS,
   calculateOfflineYield,
+  estimateOfflineYield,
   computePowerRating,
   createRng,
   resolveAsyncBattle,
@@ -64,6 +65,28 @@ describe('unit rules', () => {
     expect(cost).toEqual({ biomass: 470, spores: 56 });
     expect(cost.biomass).toBeLessThanOrEqual(STARTER_BUDGET.biomass);
     expect(cost.spores).toBeLessThanOrEqual(STARTER_BUDGET.spores);
+  });
+});
+
+describe('offline income preview', () => {
+  const board = createStarterBoard();
+  const syncedAt = 1_797_750_000;
+
+  it.each([1000, -60000, 3600000])('ignores a fixed device offset of %i ms across reloads', offset => {
+    const receivedAtMs = syncedAt * 1000 + offset + 900;
+    const cached = JSON.parse(JSON.stringify({ board, syncedAt, receivedAtMs }));
+    const paid = calculateOfflineYield(board, syncedAt, syncedAt + 74);
+    expect(paid.biomassEarned).toBe(17);
+    expect(estimateOfflineYield(cached, receivedAtMs + 74999)).toEqual(paid);
+    expect(estimateOfflineYield(cached, receivedAtMs + 75000)?.biomassEarned).toBe(18);
+  });
+
+  it('requires a local anchor and respects rollback and the payout cap', () => {
+    expect(estimateOfflineYield(null, 1000)).toBeNull();
+    expect(estimateOfflineYield({ board }, 1000)).toBeNull();
+    const snapshot = { board, receivedAtMs: 2000 };
+    expect(estimateOfflineYield(snapshot, 1000)?.elapsedSeconds).toBe(0);
+    expect(estimateOfflineYield(snapshot, 90000000)?.elapsedSeconds).toBe(MAX_OFFLINE_SECONDS);
   });
 });
 
