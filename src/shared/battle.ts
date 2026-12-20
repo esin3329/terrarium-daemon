@@ -94,6 +94,16 @@ export function calculateOfflineYield(board: TerrariumBoard, lastSyncedAtSec: nu
   };
 }
 
+/** Estimate only from two readings of the same device clock, never a server timestamp. */
+export function estimateOfflineYield(
+  snapshot: { board: TerrariumBoard; receivedAtMs?: number } | null,
+  nowMs: number,
+): OfflineYield | null {
+  const start = snapshot?.receivedAtMs;
+  if (!snapshot || typeof start !== 'number' || !Number.isSafeInteger(start)) return null;
+  return calculateOfflineYield(snapshot.board, 0, Math.floor((nowMs - start) / 1000));
+}
+
 /** mulberry32 — tiny, fast, identical across JS engines. */
 export function createRng(seed: number): () => number {
   let a = seed >>> 0;

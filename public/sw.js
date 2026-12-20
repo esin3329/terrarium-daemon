@@ -1,4 +1,4 @@
-const CACHE = 'terrarium-daemon-v12';
+const CACHE = 'terrarium-daemon-v13';
 const SHELL = [
   './shared/report.js',
   './assets/fx/fx_slash.png', './assets/fx/fx_reflect.png', './assets/fx/fx_spore.png',

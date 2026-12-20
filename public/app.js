@@ -1,5 +1,5 @@
 import {
-  calculateOfflineYield, computePowerRating, ENGINE_VERSION, GRID_COLS, GRID_ROWS, MAX_OFFLINE_SECONDS,
+  calculateOfflineYield, estimateOfflineYield, computePowerRating, ENGINE_VERSION, GRID_COLS, GRID_ROWS, MAX_OFFLINE_SECONDS,
   PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN, resolveAsyncBattle, validateBoard,
 } from './shared/battle.js';
 import {
@@ -179,7 +179,7 @@ function persistSnapshot() {
 
 function hud() {
   const saved = snapshot?.board ?? { units: [] };
-  const idle = calculateOfflineYield(saved, snapshot?.syncedAt ?? seconds(), seconds());
+  const idle = estimateOfflineYield(snapshot, Date.now());
   const rates = calculateOfflineYield(board, 0, 120);
   const upkeep = board.units.reduce((sum, u) => sum + (u.role === 'PREDATOR' ? u.level : 0), 0)
     * PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN;
@@ -189,15 +189,17 @@ function hud() {
   $('count').textContent = `유닛 ${board.units.length} / ${GRID_COLS * GRID_ROWS}`;
   $('net').textContent = `+${rates.biomassEarned / 2}/분 · 유지비 ${upkeep}/분`;
   $('rate').textContent = `+${rates.sporesEarned / 2}/분`;
-  $('idle').textContent = `방치 예상 · 바이오매스 +${fmt(idle.biomassEarned)} · 포자 +${fmt(idle.sporesEarned)}`;
+  $('idle').textContent = idle
+    ? `방치 예상 · 바이오매스 +${fmt(idle.biomassEarned)} · 포자 +${fmt(idle.sporesEarned)}`
+    : '동기화 후 방치 수익을 예상할 수 있어요.';
   const before = getBoardCost(saved);
   function budget(candidate) {
     const after = getBoardCost(candidate);
     const bio = after.biomass - before.biomass;
     const spores = after.spores - before.spores;
     const missing = [];
-    const b = bio - totals.biomass - idle.biomassEarned;
-    const s = spores - totals.spores - idle.sporesEarned;
+    const b = bio - totals.biomass - (idle?.biomassEarned ?? 0);
+    const s = spores - totals.spores - (idle?.sporesEarned ?? 0);
     if (b > 0) missing.push('바이오매스 ' + fmt(b));
     if (s > 0) missing.push('포자 ' + fmt(s));
     return { cost: `바이오매스 ${signed(bio)} / 포자 ${signed(spores)}`, shortage: missing.join(' · ') };
@@ -437,10 +439,11 @@ async function sync() {
   if (validateBoard(board).length) throw new Error('INVALID_BOARD');
   const revision = boardRevision;
   const result = await request('terrarium/sync', { board });
+  const receivedAtMs = Date.now();
   updateCooldown(result.raidCooldownSeconds);
   syncedRevision = revision;
   totals = result.totals;
-  snapshot = { userId, board: result.board, syncedAt: result.syncedAt };
+  snapshot = { userId, board: result.board, syncedAt: result.syncedAt, receivedAtMs };
   persistSnapshot();
   if (revision === boardRevision) {
     board = result.board;
