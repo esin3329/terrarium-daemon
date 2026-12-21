@@ -61,6 +61,17 @@
       <button id="install"><svg><use href="#download"/></svg>앱 설치</button></div>
         <button id="sync"><svg><use href="#refresh"/></svg>동기화</button>
         <button id="motion" aria-pressed="true">생태계 움직임</button>
+        <div class="climate-controls">
+          <label>빛 <select id="light">
+            <option value="auto">기기 시각</option><option value="day">낮</option>
+            <option value="dusk">노을</option><option value="night">밤</option>
+          </select></label>
+          <label>날씨 <select id="sky">
+            <option value="auto">자동</option><option value="clear">맑음</option>
+            <option value="rain">비</option><option value="mist">안개</option>
+          </select></label>
+        </div>
+        <small>자동 날씨는 15분마다 바뀌며 생산량과 전투에는 영향을 주지 않아요.</small>
       </section>
     </details>
   </header>
@@ -77,6 +88,10 @@
       <div id="preview" role="status"></div>
       </div>
       <div id="habitat">
+        <div class="moonlight" aria-hidden="true"></div>
+        <div class="atmosphere" aria-hidden="true"></div>
+        <div class="wildflowers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <div id="climate"></div>
         <div class="weather" aria-hidden="true">
           <i class="cascade"></i><i class="ripples"></i><i class="sunbeam"></i>
           <i class="fireflies"></i><i class="fireflies"></i><i class="fireflies"></i>
@@ -122,6 +137,7 @@
     </section>
     <section id="codex" hidden>
       <h2>이끼 숲 도감</h2>
+      <p id="forest-growth"></p>
       <p>생산자의 낙엽과 포식자의 잔해가 땅으로 돌아오면 분해자가 양분을 만들어요.</p>
       <div id="species"></div>
       <p>생산자 레벨 합 2와 포식자 레벨 합 1이 한 쌍을 이룰 때마다 뿌리에 바이오매스를 분당 1씩 더 공급해요. 최대 5쌍까지 적용됩니다.</p>

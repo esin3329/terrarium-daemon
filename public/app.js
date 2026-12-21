@@ -8,6 +8,7 @@ import {
 import { isMuted, toggleMuted, playSfx } from './sfx.js';
 import { battleReport } from './shared/report.js';
 import { pixelCreature } from './pixel-creatures.js';
+import { forestClimate } from './climate.js';
 import { formName, portrait, renderHabitat, renderSoil, selectedRole, showPanel, tierOf } from './habitat.js';
 
 const $ = id => document.getElementById(id);
@@ -256,6 +257,7 @@ function drawCell(cell, unit, front, active = false, combat = false) {
 
 const unitAt = i => board.units.find(u => u.y * GRID_COLS + u.x === i);
 function renderBoard() {
+  updateForest();
   renderHabitat(board, snapshot?.care?.level);
   chooseResident();
   for (const [i, cell] of Array.from($('board').children).entries()) {
@@ -876,6 +878,29 @@ $('compact').addEventListener('click', () => {
   $('compact').setAttribute('aria-pressed', String(compact));
   $('compact').lastChild.textContent = compact ? '전체 화면' : '컴팩트 바';
 });
+
+const skyLabels = { clear: '맑음', rain: '비', mist: '안개' };
+const lightLabels = { day: '낮', dusk: '노을', night: '밤' };
+const growthLabels = { young: '새싹 숲', bloom: '꽃피는 숲', ancient: '고대 숲' };
+function updateForest() {
+  const levels = board.units.reduce((sum, u) => sum + u.level, snapshot?.care?.level ?? 1);
+  const climate = forestClimate(new Date(), levels, $('light').value, $('sky').value);
+  Object.assign($('habitat').dataset, climate);
+  const stage = growthLabels[climate.growth];
+  $('climate').textContent = [stage, lightLabels[climate.light], skyLabels[climate.sky]].join(' · ');
+  $('forest-growth').textContent = `${stage} · 분해자 포함 레벨 합 ${levels} · 12부터 꽃이 피고 20부터 고대 숲의 빛가루가 흩날려요.`;
+}
+for (const id of ['light', 'sky']) {
+  const select = $(id);
+  const value = read(id);
+  if (Array.from(select.options).some(option => option.value === value)) select.value = value;
+  select.addEventListener('change', () => {
+    save(id, select.value);
+    updateForest();
+  });
+}
+setInterval(updateForest, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) updateForest(); });
 
 const motion = $('motion');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
