@@ -1,4 +1,4 @@
-import { advanceSoil, compostLimit, foodChain, litterRates, nutrientRate, SOIL_LIMIT, SOIL_SCALE } from './shared/battle.js';
+import { advanceSoil, compostLimit, forestBalance, STABLE_AT, litterRates, nutrientRate, SOIL_LIMIT, SOIL_SCALE } from './shared/battle.js';
 
 const byId = id => document.getElementById(id);
 const panels = document.querySelectorAll('.layout > section');
@@ -106,7 +106,18 @@ export function renderSoil(snapshot, elapsed) {
 
 export function renderHabitat(board, colonyLevel = 1) {
   const nutrients = nutrientRate(board);
-  const chain = foodChain(board);
+  const chain = forestBalance(board, colonyLevel);
+  const hints = {
+    plants: '생산자를 늘려 열매를 더 공급하세요.',
+    grazers: '초식동물을 늘려 남는 열매를 활용하세요.',
+    prey: '생산자와 초식동물 레벨을 둘 다 높이거나 육식동물을 줄여 보세요.',
+    hunters: '육식동물을 늘려 사냥감 수급을 맞춰 보세요.',
+    soil: colonyLevel < 8 ? '분해자를 진화시켜 분해량을 높이세요.' : '생산량을 줄여 분해 부담을 낮춰 보세요.',
+    none: '먹이 공급과 소비가 균형을 이루고 있어요.',
+  };
+  byId('balance').textContent = '생태계 안정도 ' + chain.score + '% · ' +
+    (chain.bonus ? '바이오매스 +1/분' : STABLE_AT + '%부터 보너스');
+  byId('balance-tip').textContent = hints[chain.limit];
   byId('species').replaceChildren();
   for (const button of residents) {
     const { role } = button.dataset;

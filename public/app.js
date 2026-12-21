@@ -194,7 +194,7 @@ function hud() {
   const saved = snapshot?.board ?? { units: [] };
   const idle = estimateOfflineYield(snapshot, Date.now());
   const nutrients = renderSoil(snapshot, idle?.elapsedSeconds ?? 0);
-  const rates = calculateOfflineYield(board, 0, 120);
+  const rates = calculateOfflineYield(board, 0, 120, snapshot?.care?.level);
   const upkeep = board.units.reduce((sum, u) => sum + (u.role === 'PREDATOR' ? u.level : 0), 0)
     * PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN;
   $('bio').textContent = fmt(totals.biomass);

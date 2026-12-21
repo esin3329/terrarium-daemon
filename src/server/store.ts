@@ -192,7 +192,10 @@ export abstract class SqliteStoreBase {
     return this.atomic(() => {
       const prev = this.getSnapshot(userId);
       const previousBoard: TerrariumBoard | undefined = prev && JSON.parse(prev.board_json);
-      const offlineYield = calculateOfflineYield(previousBoard ?? board, prev?.last_synced_at ?? nowSec, nowSec);
+      // Credit the whole elapsed interval using the saved board and pre-feed colony.
+      const care = this.rows<Care>('SELECT revision, level FROM creature_care WHERE user_id = ?', userId)[0]
+        ?? { revision: 0, level: 1 };
+      const offlineYield = calculateOfflineYield(previousBoard ?? board, prev?.last_synced_at ?? nowSec, nowSec, care.level);
       const available = {
         biomass: (prev?.biomass ?? STARTER_BUDGET.biomass) + offlineYield.biomassEarned,
         spores: (prev?.spores ?? STARTER_BUDGET.spores) + offlineYield.sporesEarned,
@@ -217,8 +220,6 @@ export abstract class SqliteStoreBase {
            last_synced_at = excluded.last_synced_at`,
         userId, board.biomeId, powerRating, available.biomass - biomass, available.spores - spores, JSON.stringify(board), nowSec);
       const [prior] = this.rows<Soil>('SELECT leaves, organic, nutrients FROM soil WHERE user_id = ?', userId);
-      const care = this.rows<Care>('SELECT revision, level FROM creature_care WHERE user_id = ?', userId)[0]
-        ?? { revision: 0, level: 1 };
       const soil = advanceSoil(previousBoard ?? board, prior ?? { leaves: 0, organic: 0, nutrients: 0 },
         offlineYield.elapsedSeconds, care.level);
       if (feed) {
