@@ -82,7 +82,7 @@ namespace TerrariumDaemon.Shared
             double minutes = elapsed / 60.0;
             // Mirror TS: base + reduce(sum, 0) — sum first, then add the base.
             double producerBiomass = 0, producerSpores = 0, upkeepPerMin = 0;
-            int leaves = 0, remains = 0;
+            int leaves = 0, remains = 0, appetite = 0;
             foreach (var u in board.units)
             {
                 if (u.role == Roles.Producer)
@@ -91,14 +91,16 @@ namespace TerrariumDaemon.Shared
                     producerBiomass += 3 * u.level;
                     producerSpores += 0.5 * u.level;
                 }
+                else if (u.role == Roles.Guardian) appetite += u.level;
                 else if (u.role == Roles.Predator)
                 {
                     remains += u.level;
                     upkeepPerMin += PredatorUpkeepBiomassPerLevelMin * u.level;
                 }
             }
-            // Two producer levels and one predator level sustain one decomposer level.
-            int nutrients = Math.Min(5, Math.Min(leaves / 2, remains));
+            int grazed = Math.Min(leaves, appetite);
+            int organic = grazed + remains;
+            int nutrients = Math.Min(5, Math.Min(leaves / 2, organic));
             double biomassPerMin = 4 + producerBiomass + nutrients;
             double sporesPerMin = 1 + producerSpores;
 
