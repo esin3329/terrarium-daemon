@@ -396,6 +396,7 @@ function change(next, sound = 'place') {
     return;
   }
   undoBoard = board;
+  placing = null;
   moving = null;
   advanceGuide(1);
   board = next;
@@ -446,7 +447,6 @@ function edit(i, action) {
   }
   const next = plannedEdit(i, action);
   if (!next) return renderBoard();
-  placing = null;
   change(next.board, next.sound);
 }
 
