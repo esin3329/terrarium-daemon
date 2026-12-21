@@ -93,6 +93,7 @@ let cooldown = 0;
 let editTimer;
 let selected = GRID_COLS;
 let mode = 0;
+let placing;
 const MOVE = 4;
 let moving = null;
 let undoBoard;
@@ -226,7 +227,9 @@ function hud() {
   $('undo').disabled = busy || !undoBoard;
   const next = previewCell == null ? null : plannedEdit(previewCell, mode);
   const estimate = next && budget(next.board);
-  const preview = mode === MOVE ? (moving ? '목적지를 선택하세요. 다른 생물을 고르면 자리를 바꿔요. 같은 칸은 취소합니다.' : '이동할 생물을 선택하세요. 이동에는 자원이 들지 않아요.')
+  const preview = placing && board.units.length === GRID_COLS * GRID_ROWS ? '배치가 가득 찼어요. 역할 변경을 선택해 기존 칸을 바꾸세요.'
+    : placing && !next ? names[placing] + ' 배치 · 빈칸을 누르거나 다른 도구를 골라 취소하세요.'
+    : mode === MOVE ? (moving ? '목적지를 선택하세요. 다른 생물을 고르면 자리를 바꿔요. 같은 칸은 취소합니다.' : '이동할 생물을 선택하세요. 이동에는 자원이 들지 않아요.')
     : !next ? '도구를 고른 뒤 편집할 칸을 누르세요.'
     : !next.board.units.length ? '최소 한 유닛을 남겨 주세요.'
     : '편집 후 · ' + estimate.cost + (estimate.shortage ? '\n부족 · ' + estimate.shortage : '');
@@ -393,6 +396,7 @@ function change(next, sound = 'place') {
     return;
   }
   undoBoard = board;
+  placing = null;
   moving = null;
   advanceGuide(1);
   board = next;
@@ -408,9 +412,10 @@ function change(next, sound = 'place') {
 function plannedEdit(i, action) {
   if (action === MOVE) return;
   const old = unitAt(i);
+  if (placing && action === 0 && old) return;
   let level = old?.level ?? 1;
   let role = old?.role;
-  if (action === 0) role = roles[roles.indexOf(role) + 1];
+  if (action === 0) role = placing ?? roles[roles.indexOf(role) + 1];
   else if (!old) return;
   else if (action === 1) level = level % MAX_UNIT_LEVEL + 1;
   else if (action === 2) level = Math.max(1, level - 1);
@@ -428,7 +433,7 @@ function plannedEdit(i, action) {
 }
 
 function edit(i, action) {
-  if (busy) return;
+  if (busy || (placing && action !== 0)) return;
   selected = i;
   previewCell = null;
   if (action === MOVE) {
@@ -461,16 +466,28 @@ for (let i = 0; i < GRID_COLS * GRID_ROWS; i++) {
 Array.from($('tools').children).forEach((button, index) => {
   button.addEventListener('click', () => {
     $('tools').children[mode].setAttribute('aria-pressed', 'false');
+    placing = null;
     mode = index;
     moving = null;
     button.setAttribute('aria-pressed', 'true');
     renderBoard();
   });
 });
+$('population').addEventListener('click', event => {
+  const tile = event.target.closest('button[data-empty=true]');
+  if (!tile || !roles.includes(tile.dataset.kind)) return;
+  const role = tile.dataset.kind;
+  showPanel('editor');
+  $('tools').firstElementChild.click();
+  placing = role;
+  hud();
+});
 document.addEventListener('panelchange', () => {
+  placing = null;
   moving = null;
   previewCell = null;
   if (!$('editor').hidden) renderBoard();
+  else hud();
 });
 $('relocate').addEventListener('click', () => {
   const unit = careTarget();

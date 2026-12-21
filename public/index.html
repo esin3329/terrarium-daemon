@@ -95,7 +95,7 @@
         <div class="weather" aria-hidden="true">
           <i class="cascade"></i><i class="ripples"></i><i class="sunbeam"></i>
           <i class="fireflies"></i><i class="fireflies"></i><i class="fireflies"></i>
-          <i class="litter"></i><i class="network"></i><i class="sap"></i><i class="prey"></i>
+          <i class="berry"></i><i class="humus"></i><i class="litter"></i><i class="network"></i><i class="sap"></i><i class="prey"></i>
         </div>
         <button class="resident" data-role="PRODUCER"></button>
         <button class="resident" data-role="GUARDIAN"></button>
@@ -119,6 +119,14 @@
       <div class="inspect line"><div id="unit"></div><div><b id="cost"></b><small id="afford"></small></div></div>
     </div>
       <div id="growth-track"><span id="next-forest"></span><progress id="forest-meter" aria-label="숲 성장"></progress></div>
+      <details id="ecosystem" open>
+        <summary><b id="stability"></b><meter id="stability-bar" min="0" max="100" aria-label="생태계 안정도"></meter><span id="bonus"></span></summary>
+        <div id="population">
+          <button data-kind="PRODUCER"></button><button data-kind="GUARDIAN"></button>
+          <button data-kind="PREDATOR"></button><button data-kind="DECOMPOSER"></button>
+        </div>
+        <p id="advice"></p>
+      </details>
       <details id="care">
         <summary>생물 돌보기 · <span id="care-name"></span></summary>
         <div class="care-body">
