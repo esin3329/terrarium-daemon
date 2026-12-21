@@ -5,7 +5,7 @@ using System.Text.Json;
 using TerrariumDaemon.Shared;
 
 [Serializable] class BattleCase { public TerrariumBoard attacker; public TerrariumBoard defender; public int seed; public AsyncBattleOutcome expected; }
-[Serializable] class YieldCase { public TerrariumBoard board; public long lastSyncedAt; public long now; public OfflineYield expected; }
+[Serializable] class YieldCase { public TerrariumBoard board; public long lastSyncedAt; public long now; public int colonyLevel; public OfflineYield expected; }
 [Serializable] class PowerCase { public TerrariumBoard board; public int expected; }
 [Serializable] class UnitRuleCase { public string role; public int level, hp, atk, biomass, spores; }
 [Serializable] class Golden { public int engineVersion; public List<BattleCase> battles; public List<YieldCase> yields; public List<PowerCase> powers; public List<UnitRuleCase> unitRules; }
@@ -43,7 +43,7 @@ static class Program
             if (JsonSerializer.Serialize(c.attacker, opts) + JsonSerializer.Serialize(c.defender, opts) != before) { fail++; Console.WriteLine("input mutated"); }
         }
         foreach (var c in g.yields)
-            if (JsonSerializer.Serialize(BattleEngine.CalculateOfflineYield(c.board, c.lastSyncedAt, c.now), opts) != JsonSerializer.Serialize(c.expected, opts)) { fail++; Console.WriteLine("yield mismatch"); }
+            if (JsonSerializer.Serialize(BattleEngine.CalculateOfflineYield(c.board, c.lastSyncedAt, c.now, c.colonyLevel), opts) != JsonSerializer.Serialize(c.expected, opts)) { fail++; Console.WriteLine("yield mismatch"); }
         foreach (var c in g.powers)
             if (BattleEngine.ComputePowerRating(c.board) != c.expected) { fail++; Console.WriteLine("power mismatch " + BattleEngine.ComputePowerRating(c.board) + " vs " + c.expected); }
         Console.WriteLine($"battles {g.battles.Count}, yields {g.yields.Count}, powers {g.powers.Count}, unit rules {g.unitRules.Count}, failures {fail}");
