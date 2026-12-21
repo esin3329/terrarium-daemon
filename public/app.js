@@ -1,14 +1,14 @@
 import {
   calculateOfflineYield, estimateOfflineYield, idleClockOrigin, computePowerRating, ENGINE_VERSION, GRID_COLS, GRID_ROWS, MAX_OFFLINE_SECONDS,
-  PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN, resolveAsyncBattle, validateBoard,
+  FEED_REWARDS, FOOD_COST, PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN, resolveAsyncBattle, validateBoard,
 } from './shared/battle.js';
 import {
-  createStarterBoard, createUnit, getBoardCost, hydrateBoard, MAX_UNIT_LEVEL, STARTER_BUDGET,
+  createStarterBoard, createUnit, getBoardCost, getUnitTotalCost, hydrateBoard, MAX_UNIT_LEVEL, STARTER_BUDGET,
 } from './shared/units.js';
 import { isMuted, toggleMuted, playSfx } from './sfx.js';
 import { battleReport } from './shared/report.js';
 import { pixelCreature } from './pixel-creatures.js';
-import { portrait, renderHabitat, renderSoil, showPanel } from './habitat.js';
+import { formName, portrait, renderHabitat, renderSoil, selectedRole, showPanel, tierOf } from './habitat.js';
 
 const $ = id => document.getElementById(id);
 const names = { PRODUCER: '생산자', PREDATOR: '포식자', GUARDIAN: '수호자' };
@@ -25,8 +25,6 @@ function node(tag, text, className) {
   return el;
 }
 
-const tierOf = level => (level >= 8 ? 3 : level >= 4 ? 2 : 1);
-
 function creatureSprite(role, level, combat = false) {
   const tier = tierOf(level);
   const wrap = node('span', undefined, 'sprite creature-art');
@@ -37,7 +35,7 @@ function creatureSprite(role, level, combat = false) {
   img.loading = 'lazy';
   img.src = `assets/creatures/${role.toLowerCase()}_t${tier}.png`;
   // Keep the low-resolution sprite legible in narrow combat grids.
-  const pixel = combat ? pixelCreature(role, tier) : portrait(role);
+  const pixel = combat ? pixelCreature(role, tier) : portrait(role, level);
   pixel.classList.add('pixel-creature');
   wrap.append(pixel, img);
   return wrap;
@@ -191,7 +189,7 @@ function persistSnapshot() {
 function hud() {
   const saved = snapshot?.board ?? { units: [] };
   const idle = estimateOfflineYield(snapshot, Date.now());
-  renderSoil(snapshot, idle?.elapsedSeconds ?? 0);
+  const nutrients = renderSoil(snapshot, idle?.elapsedSeconds ?? 0);
   const rates = calculateOfflineYield(board, 0, 120);
   const upkeep = board.units.reduce((sum, u) => sum + (u.role === 'PREDATOR' ? u.level : 0), 0)
     * PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN;
@@ -217,6 +215,7 @@ function hud() {
     return { cost: `바이오매스 ${signed(bio)} / 포자 ${signed(spores)}`, shortage: missing.join(' · ') };
   }
   const current = budget(board);
+  updateCare(budget, current, nutrients);
   $('cost').textContent = '비용 차이 · ' + current.cost;
   $('afford').textContent = current.shortage ? current.shortage + ' 부족' : '배치 가능';
   $('afford').classList.toggle('warning', !!current.shortage);
@@ -254,7 +253,8 @@ function drawCell(cell, unit, front, active = false, combat = false) {
 
 const unitAt = i => board.units.find(u => u.y * GRID_COLS + u.x === i);
 function renderBoard() {
-  renderHabitat(board);
+  renderHabitat(board, snapshot?.care?.level);
+  chooseResident();
   for (const [i, cell] of Array.from($('board').children).entries()) {
     const u = unitAt(i);
     const label = u ? `${names[u.role]} Lv.${u.level} · HP ${u.hp} · ATK ${u.atk}` : '빈칸';
@@ -270,6 +270,97 @@ function renderBoard() {
   } else $('unit').textContent = '빈칸';
   hud();
 }
+
+function chooseResident(id = $('individual').value) {
+  const role = selectedRole();
+  const select = $('individual');
+  select.hidden = role === 'DECOMPOSER';
+  select.replaceChildren();
+  const group = board.units.filter(u => u.role === role).sort((a, b) => b.level - a.level);
+  for (const u of group) {
+    select.add(new Option(`${u.x + 1}열 ${u.y + 1}행 · ${formName(role, u.level)} Lv.${u.level}`, u.id));
+  }
+  if (group.some(u => u.id === id)) select.value = id;
+  $('forms').replaceChildren(...[1, 4, 8].map(level => {
+    const figure = node('figure');
+    figure.append(portrait(role, level), node('figcaption', 'Lv.' + level + ' ' + formName(role, level)));
+    return figure;
+  }));
+  $('care-result').textContent = '';
+}
+
+function careTarget() {
+  return board.units.find(u => u.role === selectedRole() && u.id === $('individual').value);
+}
+
+function updateCare(budget, current, nutrients) {
+  const role = selectedRole();
+  const unit = careTarget();
+  const level = unit?.level ?? snapshot?.care?.level ?? 1;
+  const reward = FEED_REWARDS[role];
+  const mature = level >= MAX_UNIT_LEVEL;
+  const colony = role === 'DECOMPOSER';
+  $('care-name').textContent = formName(role, level) + ' Lv.' + level;
+  Array.from($('forms').children).forEach((el, i) => el.classList.toggle('current', i + 1 === tierOf(level)));
+  $('feed').textContent = '먹이 주기 · 양분 ' + FOOD_COST;
+  $('feed').disabled = busy || !navigator.onLine || !snapshot?.care || !!current.shortage ||
+    nutrients < FOOD_COST || (colony ? mature : !unit);
+  $('grow').hidden = colony;
+  const hints = [colony ? (mature ? '최고 레벨' : '먹이 효과 · 분해자 레벨 +1') :
+    `먹이 효과 · 바이오매스 +${reward.biomass} / 포자 +${reward.spores}`];
+  if (unit) {
+    const next = !mature && plannedEdit(unit.y * GRID_COLS + unit.x, 1);
+    const shortage = next && budget(next.board).shortage;
+    $('grow').disabled = busy || !navigator.onLine || !next || !!shortage;
+    $('grow').textContent = mature ? '최고 레벨' : tierOf(level + 1) > tierOf(level) ? '진화' : '강화';
+    if (next) {
+      const from = getUnitTotalCost(role, level);
+      const to = getUnitTotalCost(role, level + 1);
+      hints.push(`강화 비용 · 바이오매스 ${to.biomass - from.biomass} / 포자 ${to.spores - from.spores}`);
+      if (shortage) hints.push(shortage + ' 부족');
+    }
+  }
+  if (!navigator.onLine) hints.push('온라인에서 돌볼 수 있어요.');
+  else if (current.shortage) hints.push('먼저 배치 비용을 확인해 주세요.');
+  else if (nutrients < FOOD_COST) hints.push('양분이 부족해요.');
+  $('care-hint').textContent = hints.join(' · ');
+}
+
+for (const button of document.querySelectorAll('.resident')) {
+  button.addEventListener('click', e => {
+    const group = board.units.filter(u => u.role === selectedRole()).sort((a, b) => b.level - a.level);
+    const index = e.target === button.children[1] ? 1 : 0;
+    chooseResident(group[index]?.id ?? '');
+    hud();
+    $('care').scrollIntoView({ block: 'nearest' });
+  });
+}
+$('individual').addEventListener('change', () => { $('care-result').textContent = ''; hud(); });
+$('grow').addEventListener('click', () => {
+  const unit = careTarget();
+  if (!unit || unit.level >= MAX_UNIT_LEVEL) return;
+  const next = plannedEdit(unit.y * GRID_COLS + unit.x, 1);
+  change(next.board, next.sound);
+  chooseResident(unitAt(unit.y * GRID_COLS + unit.x).id);
+  hud();
+  $('care-result').textContent = formName(unit.role, unit.level + 1) + ' Lv.' + (unit.level + 1) + ' · 저장 대기';
+});
+$('feed').addEventListener('click', () => {
+  const role = selectedRole();
+  const feed = { role, unitId: careTarget()?.id, revision: snapshot.care.revision };
+  run(async () => {
+    try {
+      await sync(feed);
+    } catch (error) {
+      if (error.error === 'STALE_MEAL') await sync();
+      throw error;
+    }
+    playSfx('upgrade');
+    if (role === selectedRole()) {
+      $('care-result').textContent = '먹이 주기 완료 · 양분 −' + FOOD_COST;
+    }
+  });
+});
 
 function scheduleSync() {
   clearTimeout(editTimer);
@@ -380,6 +471,9 @@ async function authenticate() {
 }
 
 const errors = {
+  STALE_MEAL: '이미 처리된 먹이 요청입니다. 잔액을 갱신했어요.',
+  NO_FOOD: '양분이 부족해요. 잠시 뒤 다시 시도해 주세요.',
+  INVALID_TARGET: '생물의 레벨과 배치를 확인해 주세요.',
   NO_OPPONENT_IN_RANGE: '비슷한 전투력의 상대가 없어요.',
   SNAPSHOT_NOT_FOUND: '먼저 동기화해 주세요.',
   RAID_COOLDOWN: '다음 침공까지 기다려 주세요.',
@@ -447,18 +541,19 @@ function updateCooldown(remaining) {
   hud();
 }
 
-async function sync() {
+async function sync(feed) {
   clearTimeout(editTimer);
   if (validateBoard(board).length) throw new Error('INVALID_BOARD');
   const revision = boardRevision;
   const started = performance.now();
-  const result = await request('terrarium/sync', { board });
+  const result = await request('terrarium/sync', { board, feed });
   const receivedAtMs = Date.now();
   const idleOriginMs = idleClockOrigin(receivedAtMs, performance.now() - started, result.syncedAt, result.syncedAtMs);
   updateCooldown(result.raidCooldownSeconds);
   syncedRevision = revision;
   totals = result.totals;
-  snapshot = { userId, board: result.board, soil: result.soil, syncedAt: result.syncedAt, receivedAtMs, idleOriginMs };
+  snapshot = { userId, board: result.board, soil: result.soil, care: result.care,
+    syncedAt: result.syncedAt, receivedAtMs, idleOriginMs };
   persistSnapshot();
   scheduleHud();
   if (revision === boardRevision) {
