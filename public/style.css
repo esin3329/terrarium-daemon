@@ -332,7 +332,8 @@ h1 img { width: 42px }
   .resident[data-role=PREDATOR] { animation: stalk 13s infinite }
   .resident[data-role=GUARDIAN] { animation: patrol 21s infinite }
   .resident[data-role=DECOMPOSER]:not(.dormant) { animation: compost 11s infinite }
-  .resident:is(:hover,:focus-visible), .resident:is(:hover,:focus-visible) img { animation-play-state: paused }
+  #habitat .resident:is(:hover,:focus-visible),
+  #habitat .resident:is(:hover,:focus-visible) img { animation-play-state: paused }
   @keyframes forage {
     0%, 72%, 100% { translate: 0 0 }
     12%, 35% { translate: 16% -9% }
