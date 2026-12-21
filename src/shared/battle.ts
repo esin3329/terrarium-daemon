@@ -205,7 +205,8 @@ function strike(
   side: BattleSide,
   actor: TerrariumUnit,
   target: TerrariumUnit,
-  rng: () => number
+  rng: () => number,
+  includeBlocks: boolean
 ): BattleLogEntry {
   const roll = actor.atk <= 0 ? 0 : Math.max(1, Math.round(actor.atk * (0.9 + rng() * 0.25)));
   let damage = roll;
@@ -222,6 +223,7 @@ function strike(
     actorId: actor.id,
     targetId: target.id,
     damage,
+    ...(includeBlocks ? { blocked: roll - damage } : {}),
     targetRemainingHp: target.hp,
     reflected,
     actorRemainingHp: actor.hp,
@@ -236,7 +238,8 @@ function strike(
 export function resolveAsyncBattle(
   attackerBoard: TerrariumBoard,
   defenderBoard: TerrariumBoard,
-  rngSeed: number
+  rngSeed: number,
+  includeBlocks = false
 ): AsyncBattleOutcome {
   if (!Number.isInteger(rngSeed)) throw new Error('rngSeed must be an integer');
   const rng = createRng(rngSeed);
@@ -261,7 +264,7 @@ export function resolveAsyncBattle(
       if (attacking) atkCursor = (actorIdx + 1) % atkTeam.length;
       else defCursor = (actorIdx + 1) % defTeam.length;
       const actor = actors[actorIdx];
-      log.push(strike(tick, side, actor, pickTarget(targets, rng), rng));
+      log.push(strike(tick, side, actor, pickTarget(targets, rng), rng, includeBlocks));
     }
   }
 

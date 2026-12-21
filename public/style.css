@@ -695,3 +695,13 @@ nav button[aria-pressed=true] { background: #123c31; border-color: #97efb0; box-
   #editor #preview { font-size: 12px }
   #growth-track { font-size: 12px }
 }
+
+#verdict { font-size: 13px; line-height: 1.65; word-break: keep-all }
+.highlights { border-top: 1px solid #fff2; margin-top: 6px; padding-top: 6px; color: #fff2d8 }
+.highlights b, .knockout { color: #ffcf7e }
+.highlights small { display: block; color: #b9e7d6; font-size: 13px; margin-top: 5px }
+#result-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; align-items: center; scroll-margin-bottom: 88px }
+#result-actions button { min-height: 42px; flex: auto; font-size: 13px }
+#collect { background: #245636; color: #e2ffc3; border-color: #8acda2 }
+#collected { color: #ffe09b; font-size: 13px }
+#collected:empty { display: none }

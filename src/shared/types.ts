@@ -40,6 +40,8 @@ export interface BattleLogEntry {
   actorId: string;
   targetId: string;
   damage: number;
+  /** Replay-only damage prevented by guardian armour before the HP cap. */
+  blocked?: number;
   targetRemainingHp: number;
   /** Damage a GUARDIAN target reflected back to the actor (0 if none). */
   reflected: number;
