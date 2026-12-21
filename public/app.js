@@ -6,7 +6,7 @@ import {
   createStarterBoard, createUnit, getBoardCost, getUnitTotalCost, hydrateBoard, MAX_UNIT_LEVEL, moveUnit, STARTER_BUDGET,
 } from './shared/units.js';
 import { isMuted, toggleMuted, playSfx } from './sfx.js';
-import { battleReport } from './shared/report.js';
+import { battleReport, highlights } from './shared/report.js';
 import { pixelCreature } from './pixel-creatures.js';
 import { forestClimate } from './climate.js';
 import { clearStage, deploy, finishStage, markHit, pauseStage, score, strike } from './battle-stage.js';
@@ -227,9 +227,9 @@ function hud() {
   const next = previewCell == null ? null : plannedEdit(previewCell, mode);
   const estimate = next && budget(next.board);
   const preview = mode === MOVE ? (moving ? '목적지를 선택하세요. 다른 생물을 고르면 자리를 바꿔요. 같은 칸은 취소합니다.' : '이동할 생물을 선택하세요. 이동에는 자원이 들지 않아요.')
-    : !next ? '칸에 마우스를 올리면 비용이 표시됩니다. 우클릭은 레벨 순환입니다.'
+    : !next ? '도구를 고른 뒤 편집할 칸을 누르세요.'
     : !next.board.units.length ? '최소 한 유닛을 남겨 주세요.'
-    : '편집 후 비용 차이 · ' + estimate.cost + (estimate.shortage ? ' / ' + estimate.shortage + ' 부족' : '');
+    : '편집 후 · ' + estimate.cost + (estimate.shortage ? '\n부족 · ' + estimate.shortage : '');
   if ($('preview').textContent !== preview) $('preview').textContent = preview;
   $('preview').classList.toggle('warning', !!estimate?.shortage);
   const left = Math.max(0, cooldown - seconds());
@@ -317,6 +317,8 @@ function updateCare(budget, current, nutrients) {
   $('relocate').disabled = busy || !unit;
   const hints = [colony ? (mature ? '최고 레벨' : '먹이 효과 · 분해자 레벨 +1') :
     `먹이 효과 · 바이오매스 +${reward.biomass} / 포자 +${reward.spores}`];
+  let cost = '';
+  let missing = '';
   if (unit) {
     const next = !mature && plannedEdit(unit.y * GRID_COLS + unit.x, 1);
     const shortage = next && budget(next.board).shortage;
@@ -325,13 +327,15 @@ function updateCare(budget, current, nutrients) {
     if (next) {
       const from = getUnitTotalCost(role, level);
       const to = getUnitTotalCost(role, level + 1);
-      hints.push(`강화 비용 · 바이오매스 ${to.biomass - from.biomass} / 포자 ${to.spores - from.spores}`);
-      if (shortage) hints.push(shortage + ' 부족');
+      cost = `강화 비용 · 바이오매스 ${to.biomass - from.biomass} / 포자 ${to.spores - from.spores}`;
+      missing = shortage;
     }
   }
+  $('upgrade-cost').textContent = cost;
+  $('shortfall').textContent = missing ? '강화에 부족한 자원 · ' + missing : '';
   if (!navigator.onLine) hints.push('온라인에서 돌볼 수 있어요.');
   else if (current.shortage) hints.push('먼저 배치 비용을 확인해 주세요.');
-  else if (nutrients < FOOD_COST) hints.push('양분이 부족해요.');
+  else if (nutrients < FOOD_COST) hints.push('양분 ' + (FOOD_COST - nutrients) + ' 부족');
   $('care-hint').textContent = hints.join(' · ');
 }
 
@@ -350,6 +354,7 @@ $('grow').addEventListener('click', () => {
   if (!unit || unit.level >= MAX_UNIT_LEVEL) return;
   const next = plannedEdit(unit.y * GRID_COLS + unit.x, 1);
   change(next.board, next.sound);
+  celebrateGrowth(unit.role);
   chooseResident(unitAt(unit.y * GRID_COLS + unit.x).id);
   hud();
   $('care-result').textContent = formName(unit.role, unit.level + 1) + ' Lv.' + (unit.level + 1) + ' · 저장 대기';
@@ -365,6 +370,7 @@ $('feed').addEventListener('click', () => {
       throw error;
     }
     playSfx('upgrade');
+    if (role === 'DECOMPOSER') celebrateGrowth(role);
     if (role === selectedRole()) {
       $('care-result').textContent = '먹이 주기 완료 · 양분 −' + FOOD_COST;
     }
@@ -652,12 +658,16 @@ async function claim(battles) {
       spores += result.spores;
       receipt.replaceChildren(node('strong', `최근 수령 · ${received}건`),
         node('span', `바이오매스 +${fmt(biomass)} · 포자 +${fmt(spores)}`));
+      if ($('collect').dataset.battle === String(battleId)) {
+        $('collected').textContent = '바이오매스 +' + fmt(result.biomass) + ' · 포자 +' + fmt(result.spores) + ' 수령 완료';
+      }
       receipt.hidden = false;
       hud();
       if (received === 1) playSfx('claim');
     } catch (e) {
       if (e.status !== 409 || e.error !== 'ALREADY_CLAIMED_OR_NOT_FOUND') throw e;
       stale = true;
+      if ($('collect').dataset.battle === String(battleId)) $('collected').textContent = '이미 수령한 보상입니다.';
     }
     inbox.unclaimedBattles = inbox.unclaimedBattles.filter(b => b.battleId !== battleId);
     renderInbox();
@@ -668,7 +678,28 @@ async function claim(battles) {
   status(received ? `보상 ${received}건 수령 완료` : '이미 받은 보상이에요.');
 }
 
+function pendingReward() {
+  return inbox?.unclaimedBattles.find(b => b.battleId === $('collect').dataset.battle);
+}
+
+function updateReward() {
+  const reward = pendingReward()?.reward;
+  $('collect').hidden = !reward;
+  $('collect').disabled = busy || !navigator.onLine;
+  if (reward) $('collect').textContent = '보상 받기 · 바이오매스 +' + reward.biomass + ' / 포자 +' + reward.spores;
+}
+
+$('adjust').addEventListener('click', () => {
+  showPanel('editor');
+  $('tools').children[MOVE].click();
+});
+$('collect').addEventListener('click', () => {
+  const battle = pendingReward();
+  if (battle) run(() => claim([battle]));
+});
+
 function renderInbox() {
+  updateReward();
   $('inbox').classList.toggle('unread', !!inbox?.unclaimedBattles.length);
   $('rewards').textContent = `보상 (${inbox?.unclaimedBattles.length ?? 0})`;
   $('defenses').textContent = `방어 (${inbox?.defenseReports.length ?? 0})`;
@@ -723,6 +754,9 @@ function clearReplay() {
   $('pause').textContent = '일시정지';
   $('pause').onclick = null;
   $('verdict').hidden = true;
+  $('result-actions').hidden = true;
+  delete $('collect').dataset.battle;
+  $('collected').textContent = '';
   $('report').hidden = true;
   $('report').open = false;
   $('stats').replaceChildren();
@@ -759,6 +793,21 @@ function showReport(battle, outcome) {
   const reason = !outcome.attackerSurvivors && !outcome.defenderSurvivors ? '동시 전멸 · 방어 승리'
     : outcome.attackerSurvivors && outcome.defenderSurvivors ? '턴 제한 도달 · 방어 승리'
     : outcome.attackerSurvivors ? '방어 진영 전멸' : '공격 진영 전멸';
+  const { mvp, blocker, firstLoss } = highlights(teams[mine]);
+  const label = ({ unit }) => formName(unit.role, unit.level) + ' (' + (unit.x + 1) + '열 ' + (unit.y + 1) + '행)';
+  const summary = node('div', undefined, 'highlights');
+  summary.append(node('b', reason));
+  if (mvp.dealt) summary.append(node('div', 'MVP · ' + label(mvp) + ' · 준 피해 ' + mvp.dealt));
+  if (blocker.blocked) summary.append(node('div', '최다 방어 · ' + label(blocker) + ' · 피해 ' + blocker.blocked + ' 차단'));
+  if (firstLoss) summary.append(node('div', firstLoss.fellAt + '턴 첫 탈락 · ' + label(firstLoss)));
+  const timeout = outcome.attackerSurvivors && outcome.defenderSurvivors;
+  const hasGuardian = [...teams[mine].values()].some(row => row.unit.role === 'GUARDIAN');
+  const tip = timeout && mine === 'ATTACKER' ? '시간 안에 처치하려면 후열에 포식자를 추가하거나 강화해 보세요.'
+    : !hasGuardian ? '공격을 먼저 받아 줄 수호자를 배치해 보세요.'
+    : firstLoss?.unit.role === 'GUARDIAN' ? '먼저 쓰러진 수호자를 강화해 후열을 더 오래 지켜 보세요.'
+    : '수호자가 쓰러진 뒤에는 앞열부터 공격받아요. 생산자를 뒤쪽으로 옮겨 보세요.';
+  summary.append(node('small', '배치 팁 · ' + tip));
+  $('verdict').append(summary);
   $('report').querySelector('summary').textContent = '전투 분석 · ' + reason;
   for (const side of [mine, mine === 'ATTACKER' ? 'DEFENDER' : 'ATTACKER']) {
     const rows = [...teams[side].values()];
@@ -782,7 +831,7 @@ function showReport(battle, outcome) {
 function play(battle) {
   clearReplay();
   const { attackerBoard, defenderBoard, rngSeed } = battle;
-  const outcome = resolveAsyncBattle(attackerBoard, defenderBoard, rngSeed);
+  const outcome = resolveAsyncBattle(attackerBoard, defenderBoard, rngSeed, true);
   const match = outcome.winnerSide === battle.winnerSide;
   $('parity').textContent = `엔진 v${ENGINE_VERSION} ${match ? '일치 ✓' : '불일치'}`;
   $('parity').classList.toggle('warning', !match);
@@ -843,11 +892,16 @@ function play(battle) {
       if (!target.bar.value) target.cell.classList.add('dead');
       const entry = node('div', `${step.tick}턴 · ${attacking ? '공격' : '방어'} ${actor.name} → ${target.name} -${step.damage}`);
       if (step.reflected) entry.append(node('b', ` 반사 -${step.reflected}`, 'reflect'));
+      if (!step.targetRemainingHp || !step.actorRemainingHp) {
+        const fallen = [];
+        if (!step.targetRemainingHp) fallen.push((attacking ? '방어 ' : '공격 ') + target.name);
+        if (!step.actorRemainingHp) fallen.push((attacking ? '공격 ' : '방어 ') + actor.name);
+        entry.append(node('b', ' · ' + fallen.join(', ') + ' 탈락', 'knockout'));
+      }
       log.append(entry);
     }
     $('timeline').value = index;
     if (index === steps.length) {
-      if (match) showReport(battle, outcome);
       const attacking = battle.attackerId === userId;
       const viewerWon = battle.winnerSide === (attacking ? 'ATTACKER' : 'DEFENDER');
       const verdict = $('verdict');
@@ -855,7 +909,12 @@ function play(battle) {
       const title = (attacking ? '침공 ' : '방어 ') + (viewerWon ? '승리' : '패배');
       verdict.replaceChildren(node('strong', title),
         node('span', match ? `${outcome.totalTicks}턴 · 내 진영 ${attacking ? outcome.attackerSurvivors : outcome.defenderSurvivors}명 생존` : '서버 판정'));
+      if (match) showReport(battle, outcome);
       verdict.hidden = false;
+      $('result-actions').hidden = false;
+      if (attacking) $('collect').dataset.battle = battle.battleId;
+      updateReward();
+      if (!$('arena').hidden) $('result-actions').scrollIntoView({ block: 'nearest' });
       playSfx(viewerWon ? 'win' : 'loss');
       log.append(node('b', match ? `${outcome.winnerSide === 'ATTACKER' ? '공격' : '방어'} 진영 승리 · ${outcome.totalTicks}턴` : '리플레이와 서버 판정이 다릅니다.'));
       finishStage(title, battle.winnerSide);
@@ -928,11 +987,30 @@ $('compact').addEventListener('click', () => {
 const skyLabels = { clear: '맑음', rain: '비', mist: '안개' };
 const lightLabels = { day: '낮', dusk: '노을', night: '밤' };
 const growthLabels = { young: '새싹 숲', bloom: '꽃피는 숲', ancient: '고대 숲' };
+function celebrateGrowth(role) {
+  const habitat = $('habitat');
+  if (habitat.classList.contains('still') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const target = role ? habitat.querySelector('[data-role=' + role + ']') : habitat;
+  target.animate([
+    { filter: 'brightness(1)' },
+    { filter: 'brightness(1.45) drop-shadow(0 0 12px #ffe483)', scale: role ? 1.16 : 1, offset: .35 },
+    { filter: 'brightness(1)' },
+  ], { duration: role ? 700 : 1400 });
+}
+
 function updateForest() {
   const levels = board.units.reduce((sum, u) => sum + u.level, snapshot?.care?.level ?? 1);
   const climate = forestClimate(new Date(), levels, $('light').value, $('sky').value);
+  const previous = $('habitat').dataset.growth;
   Object.assign($('habitat').dataset, climate);
+  if (previous && previous !== climate.growth &&
+      (previous === 'young' || climate.growth === 'ancient')) celebrateGrowth();
   const stage = growthLabels[climate.growth];
+  const target = levels < 12 ? 12 : 20;
+  $('forest-meter').max = target;
+  $('forest-meter').value = Math.min(levels, target);
+  $('next-forest').textContent = levels >= 20 ? '고대 숲 · 최종 단계' :
+    (target === 12 ? '꽃피는 숲' : '고대 숲') + '까지 · 레벨 합 ' + levels + '/' + target;
   $('climate').textContent = [stage, lightLabels[climate.light], skyLabels[climate.sky]].join(' · ');
   $('forest-growth').textContent = `${stage} · 분해자 포함 레벨 합 ${levels} · 12부터 꽃이 피고 20부터 고대 숲의 빛가루가 흩날려요.`;
 }
