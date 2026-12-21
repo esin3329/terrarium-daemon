@@ -1,4 +1,4 @@
-import { advanceSoil, compostLimit, litterRates, nutrientRate, SOIL_LIMIT, SOIL_SCALE } from './shared/battle.js';
+import { advanceSoil, compostLimit, foodChain, litterRates, nutrientRate, SOIL_LIMIT, SOIL_SCALE } from './shared/battle.js';
 
 const byId = id => document.getElementById(id);
 const panels = document.querySelectorAll('.layout > section');
@@ -31,9 +31,9 @@ showPanel('observe');
 
 const descriptions = {
   PRODUCER: ['생산자', '새싹 정령', '빛을 모아 바이오매스와 포자를 만들고 낙엽을 남겨요.'],
-  PREDATOR: ['포식자', '불꽃 도롱뇽', '적을 공격하고 잔해를 남겨요. 레벨당 매분 바이오매스 1을 소비해요.'],
-  GUARDIAN: ['수호자', '이끼 거북', '단단한 등껍질로 전열에서 동료를 지켜요.'],
-  DECOMPOSER: ['분해자', '버섯 공벌레', '낙엽과 잔해를 분해해 뿌리로 양분을 돌려보내요.'],
+  PREDATOR: ['육식동물', '불꽃 도롱뇽', '초식동물이 먹은 열매 2개마다 사냥감 1을 얻어요. 전투에서는 공격을 맡아요. 레벨당 매분 바이오매스 1을 소비해요.'],
+  GUARDIAN: ['초식동물', '이끼 거북', '열매를 먹고 배설물로 흙을 비옥하게 해요. 전투에서는 공격을 끌어와 동료를 지켜요.'],
+  DECOMPOSER: ['분해자', '버섯 공벌레', '낙엽과 유기물를 분해해 뿌리로 양분을 돌려보내요.'],
 };
 
 const evolutions = {
@@ -106,6 +106,7 @@ export function renderSoil(snapshot, elapsed) {
 
 export function renderHabitat(board, colonyLevel = 1) {
   const nutrients = nutrientRate(board);
+  const chain = foodChain(board);
   byId('species').replaceChildren();
   for (const button of residents) {
     const { role } = button.dataset;
@@ -117,9 +118,9 @@ export function renderHabitat(board, colonyLevel = 1) {
     button.dataset.level = level;
     const activity = {
       PRODUCER: `광합성 · 포자 +${levels / 2}/분`,
-      GUARDIAN: '테라리움 방어 중',
-      PREDATOR: `사냥 중 · 유지비 ${levels}/분`,
-      DECOMPOSER: nutrients ? `뿌리 공급 · 바이오매스 +${nutrients}/분` : '휴면 · 낙엽과 잔해가 필요해요',
+      GUARDIAN: `열매 ${chain.grazed}/분 섭취 · 유기물 +${chain.grazed}/분`,
+      PREDATOR: `사냥 ${chain.hunted}/${chain.hunters} · 유지비 ${levels}/분`,
+      DECOMPOSER: nutrients ? `뿌리 공급 · 바이오매스 +${nutrients}/분` : '휴면 · 낙엽과 유기물가 필요해요',
     }[role];
     const summary = colony ? 'Lv.' + level + (nutrients ? '' : ' · 휴면') :
       group.length ? `${group.length}마리 · 최고 Lv.${level}` : '미배치';

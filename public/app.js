@@ -13,7 +13,7 @@ import { clearStage, deploy, finishStage, markHit, pauseStage, score, strike } f
 import { formName, portrait, renderHabitat, renderSoil, selectedRole, showPanel, tierOf } from './habitat.js';
 
 const $ = id => document.getElementById(id);
-const names = { PRODUCER: '생산자', PREDATOR: '포식자', GUARDIAN: '수호자' };
+const names = { PRODUCER: '생산자', PREDATOR: '육식동물', GUARDIAN: '초식동물' };
 const roles = Object.keys(names);
 const seconds = () => Math.floor(Date.now() / 1000);
 const fmt = n => n.toLocaleString('ko-KR');
@@ -182,7 +182,7 @@ function showSettlement(y) {
   const cap = y.elapsedSeconds === MAX_OFFLINE_SECONDS ? ' · 최대 정산 시간 적용' : '';
   $('elapsed').textContent = `지난 ${duration} 방치 정산${cap}`;
   $('income').textContent = `바이오매스 +${fmt(y.biomassEarned)} · 포자 +${fmt(y.sporesEarned)}`;
-  $('upkeep').textContent = `포식자 유지비로 바이오매스 ${fmt(y.biomassUpkeep)} 차감 후 잔액에 반영했어요. (최대 24시간)`;
+  $('upkeep').textContent = `육식동물 유지비로 바이오매스 ${fmt(y.biomassUpkeep)} 차감 후 잔액에 반영했어요. (최대 24시간)`;
   $('settlement').showModal();
 }
 
@@ -252,7 +252,7 @@ function drawCell(cell, unit, front, active = false, combat = false) {
   const bar = node('progress', undefined, 'hp-bar');
   bar.max = bar.value = unit.hp;
   bar.setAttribute('aria-label', 'HP');
-  const label = unit.role === 'GUARDIAN' ? '방' : names[unit.role][0];
+  const label = names[unit.role][0];
   cell.append(creatureSprite(unit.role, unit.level, combat), node('small', `${label} Lv.${unit.level}`), bar);
 }
 
@@ -802,10 +802,10 @@ function showReport(battle, outcome) {
   if (firstLoss) summary.append(node('div', firstLoss.fellAt + '턴 첫 탈락 · ' + label(firstLoss)));
   const timeout = outcome.attackerSurvivors && outcome.defenderSurvivors;
   const hasGuardian = [...teams[mine].values()].some(row => row.unit.role === 'GUARDIAN');
-  const tip = timeout && mine === 'ATTACKER' ? '시간 안에 처치하려면 후열에 포식자를 추가하거나 강화해 보세요.'
-    : !hasGuardian ? '공격을 먼저 받아 줄 수호자를 배치해 보세요.'
-    : firstLoss?.unit.role === 'GUARDIAN' ? '먼저 쓰러진 수호자를 강화해 후열을 더 오래 지켜 보세요.'
-    : '수호자가 쓰러진 뒤에는 앞열부터 공격받아요. 생산자를 뒤쪽으로 옮겨 보세요.';
+  const tip = timeout && mine === 'ATTACKER' ? '시간 안에 처치하려면 후열에 육식동물을 추가하거나 강화해 보세요.'
+    : !hasGuardian ? '공격을 먼저 받아 줄 초식동물을 배치해 보세요.'
+    : firstLoss?.unit.role === 'GUARDIAN' ? '먼저 쓰러진 초식동물을 강화해 후열을 더 오래 지켜 보세요.'
+    : '초식동물이 쓰러진 뒤에는 앞열부터 공격받아요. 생산자를 뒤쪽으로 옮겨 보세요.';
   summary.append(node('small', '배치 팁 · ' + tip));
   $('verdict').append(summary);
   $('report').querySelector('summary').textContent = '전투 분석 · ' + reason;
@@ -824,7 +824,7 @@ function showReport(battle, outcome) {
     }
     $('stats').append(table);
   }
-  $('stats').append(node('small', '실제로 감소한 HP 기준입니다. 반사 피해는 수호자가 준 피해에 포함됩니다.'));
+  $('stats').append(node('small', '실제로 감소한 HP 기준입니다. 반사 피해는 초식동물이 준 피해에 포함됩니다.'));
   $('report').hidden = false;
 }
 

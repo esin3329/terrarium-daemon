@@ -106,7 +106,7 @@ describe('Durable Object SQLite contract', () => {
     expect((await sync()).soil.nutrients).toBe(34);
     now += 13;
     const reopened = new DoTerrariumStore(storage(sql));
-    expect(reopened.syncSnapshot('alice', board, 100, now).soil).toEqual({ leaves: 0, organic: 0, nutrients: 60 });
+    expect(reopened.syncSnapshot('alice', board, 100, now).soil).toEqual({ leaves: 0, organic: 120, nutrients: 60 });
     expect((await sync()).soil.nutrients).toBe(60);
   });
 

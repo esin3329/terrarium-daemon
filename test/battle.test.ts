@@ -4,6 +4,7 @@ import {
   MAX_TICKS,
   REWARDS,
   calculateOfflineYield,
+  foodChain,
   nutrientRate,
   advanceSoil,
   estimateOfflineYield,
@@ -146,9 +147,21 @@ describe('offline yield (server timestamps)', () => {
     expect(res.sporesEarned).toBe(20);
   });
 
+  it('routes grazed fruit into soil and limits hunting without consuming units', () => {
+    const board = createStarterBoard();
+    const before = structuredClone(board);
+    expect(foodChain(board)).toMatchObject({ fruit: 4, grazed: 4, prey: 2, hunted: 2, organic: 6 });
+    expect(foodChain(boardA)).toMatchObject({ grazed: 2, hunted: 1, organic: 5 });
+    const grazers = { ...board, units: board.units.filter(u => u.role !== 'PREDATOR') };
+    expect(nutrientRate(grazers)).toBe(2);
+    expect(foodChain({ ...board, units: board.units.filter(u => u.role !== 'PRODUCER') }))
+      .toMatchObject({ grazed: 0, hunted: 0, organic: 2 });
+    expect(board).toEqual(before);
+  });
+
   it('limits recycling by both inputs and caps it at five', () => {
     const rate = (producer: number, predator: number) => nutrientRate({
-      ...boardA, units: boardA.units.map(u => ({
+      ...boardA, units: boardA.units.filter(u => u.role !== 'GUARDIAN').map(u => ({
         ...u, level: u.role === 'PRODUCER' ? producer : predator,
       })),
     });
@@ -161,7 +174,7 @@ describe('offline yield (server timestamps)', () => {
 
   it('stores litter while dormant, catches up at five per minute and stops at capacity', () => {
     const starter = createStarterBoard();
-    const dormant = { ...starter, units: starter.units.filter(u => u.role !== 'PREDATOR') };
+    const dormant = { ...starter, units: starter.units.filter(u => u.role === 'PRODUCER') };
     const empty = { leaves: 0, organic: 0, nutrients: 0 };
     const leaves = advanceSoil(dormant, empty, 120);
     expect(leaves).toEqual({ ...empty, leaves: 480 });
@@ -169,7 +182,7 @@ describe('offline yield (server timestamps)', () => {
     expect(advanceSoil(starter, stock, 60, 4).nutrients).toBe(360);
     expect(advanceSoil(starter, { ...stock, leaves: 600, organic: 300 }, 60, 8).nutrients).toBe(420);
     const active = advanceSoil(starter, stock, 60);
-    expect(active).toEqual({ leaves: 120, organic: 60, nutrients: 300 });
+    expect(active).toEqual({ leaves: 120, organic: 300, nutrients: 300 });
     expect(advanceSoil(starter, advanceSoil(starter, stock, 23), 37)).toEqual(active);
     expect(advanceSoil(starter, empty, -1)).toEqual(empty);
     expect(advanceSoil(starter, empty, 999999)).toEqual({ leaves: 7200, organic: 7200, nutrients: 7200 });

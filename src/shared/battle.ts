@@ -94,20 +94,30 @@ export function calculateOfflineYield(board: TerrariumBoard, lastSyncedAtSec: nu
   };
 }
 
-/** Resident decomposers recycle one nutrient per pair of producer levels
- * and predator level. Each nutrient contributes one gross biomass/minute. */
+/** Rates per minute. GUARDIAN remains the saved and combat role of herbivores.
+ * Hunting measures available prey, never removing a player's units. */
+export function foodChain(board: TerrariumBoard) {
+  let fruit = 0, appetite = 0, hunters = 0;
+  for (const unit of board.units) {
+    if (unit.role === 'PRODUCER') fruit += unit.level;
+    if (unit.role === 'GUARDIAN') appetite += unit.level;
+    if (unit.role === 'PREDATOR') hunters += unit.level;
+  }
+  const grazed = Math.min(fruit, appetite);
+  const prey = Math.floor(grazed / 2);
+  const hunted = Math.min(prey, hunters);
+  // Carnivore remains are still funded by the existing biomass upkeep.
+  return { fruit, appetite, hunters, grazed, prey, hunted, leaves: fruit, organic: grazed + hunters };
+}
+
 export function nutrientRate(board: TerrariumBoard): number {
-  const { leaves, organic } = litterRates(board);
+  const { leaves, organic } = foodChain(board);
   return Math.min(5, Math.floor(leaves / 2), organic);
 }
 
 export function litterRates(board: TerrariumBoard) {
-  let leaves = 0, remains = 0;
-  for (const unit of board.units) {
-    if (unit.role === 'PRODUCER') leaves += unit.level;
-    if (unit.role === 'PREDATOR') remains += unit.level;
-  }
-  return { leaves, organic: remains };
+  const { leaves, organic } = foodChain(board);
+  return { leaves, organic };
 }
 
 // Store sixtieths rather than rounding on each sync. A saturated store
