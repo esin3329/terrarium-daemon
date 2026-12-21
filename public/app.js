@@ -9,6 +9,7 @@ import { isMuted, toggleMuted, playSfx } from './sfx.js';
 import { battleReport } from './shared/report.js';
 import { pixelCreature } from './pixel-creatures.js';
 import { forestClimate } from './climate.js';
+import { clearStage, deploy, finishStage, markHit, pauseStage, score, strike } from './battle-stage.js';
 import { formName, portrait, renderHabitat, renderSoil, selectedRole, showPanel, tierOf } from './habitat.js';
 
 const $ = id => document.getElementById(id);
@@ -460,7 +461,7 @@ Array.from($('tools').children).forEach((button, index) => {
     renderBoard();
   });
 });
-$('editor').addEventListener('modechange', () => {
+document.addEventListener('panelchange', () => {
   moving = null;
   previewCell = null;
   if (!$('editor').hidden) renderBoard();
@@ -717,6 +718,10 @@ function team(element, teamBoard, mirror) {
 }
 
 function clearReplay() {
+  clearStage();
+  $('pause').disabled = true;
+  $('pause').textContent = '일시정지';
+  $('pause').onclick = null;
   $('verdict').hidden = true;
   $('report').hidden = true;
   $('report').open = false;
@@ -783,18 +788,24 @@ function play(battle) {
   $('parity').classList.toggle('warning', !match);
   const attack = team($('attack'), attackerBoard, true);
   const defense = team($('defend'), defenderBoard, false);
+  deploy('left', attackerBoard, attack, battle.attackerId === userId);
+  deploy('right', defenderBoard, defense, battle.defenderId === userId);
+  $('turn').textContent = '준비';
+  $('pause').disabled = false;
   const log = $('log');
   log.replaceChildren(node('div', `${battle.attackerId} → ${battle.defenderId}`));
   const steps = outcome.log;
   $('timeline').max = steps.length;
   $('skip').disabled = $('again').disabled = false;
   let elapsed = 0;
+  let paused = false;
   let previous = performance.now();
   let index = 0;
 
   function advance(end, skipping = false) {
     const startIndex = index;
-    const animated = !skipping && end - startIndex <= 2;
+    const animated = !skipping && end - startIndex <= 2 && !$('arena').hidden;
+    const moving = animated && !$('habitat').classList.contains('still');
     while (index < end) {
       const step = steps[index++];
       const attacking = step.actorSide === 'ATTACKER';
@@ -802,17 +813,32 @@ function play(battle) {
       const target = (attacking ? defense : attack).get(step.targetId);
       if (animated) {
         playSfx('attack');
-        spawnFx(target.cell, 'slash', '-' + step.damage);
+        if (step.reflected > 0) playSfx('reflect');
+      }
+      if (moving) {
+        strike(actor, target, false, Number($('speed').value));
+        spawnFx(target.fighter, 'slash', '-' + step.damage);
         if (step.reflected > 0) {
-          playSfx('reflect');
-          spawnFx(actor.cell, 'reflect', '반사 -' + step.reflected);
+          strike(target, actor, true, Number($('speed').value));
+          spawnFx(actor.fighter, 'reflect', '반사 -' + step.reflected);
         }
       }
-      for (const el of $('arena').querySelectorAll('.actor,.target')) el.classList.remove('actor', 'target');
-      actor.cell.classList.add('actor');
-      target.cell.classList.add('target');
       actor.bar.value = step.actorRemainingHp;
       target.bar.value = step.targetRemainingHp;
+      markHit(actor);
+      markHit(target);
+      if (index === end) {
+        for (const el of $('arena').querySelectorAll('.actor,.target')) el.classList.remove('actor', 'target');
+        if (!skipping) {
+          for (const el of [actor.cell, actor.fighter]) el.classList.add('actor');
+          for (const el of [target.cell, target.fighter]) el.classList.add('target');
+        }
+        $('turn').textContent = step.tick + '턴';
+        $('battle-call').textContent = `${actor.name} → ${target.name}  −${step.damage}` +
+          (step.reflected ? ' · 반사 −' + step.reflected : '');
+        score('left', attack);
+        score('right', defense);
+      }
       if (!actor.bar.value) actor.cell.classList.add('dead');
       if (!target.bar.value) target.cell.classList.add('dead');
       const entry = node('div', `${step.tick}턴 · ${attacking ? '공격' : '방어'} ${actor.name} → ${target.name} -${step.damage}`);
@@ -832,7 +858,9 @@ function play(battle) {
       verdict.hidden = false;
       playSfx(viewerWon ? 'win' : 'loss');
       log.append(node('b', match ? `${outcome.winnerSide === 'ATTACKER' ? '공격' : '방어'} 진영 승리 · ${outcome.totalTicks}턴` : '리플레이와 서버 판정이 다릅니다.'));
-      $('skip').disabled = true;
+      finishStage(title, battle.winnerSide);
+      $('pause').textContent = '일시정지';
+      $('pause').disabled = $('skip').disabled = true;
     }
     log.scrollTop = log.scrollHeight;
   }
@@ -844,11 +872,29 @@ function play(battle) {
     if (end > index) advance(end);
     if (index < steps.length) frame = requestAnimationFrame(animate);
   }
+  $('pause').onclick = () => {
+    paused = !paused;
+    $('pause').textContent = paused ? '계속' : '일시정지';
+    pauseStage(paused);
+    if (paused) cancelAnimationFrame(frame);
+    else {
+      previous = performance.now();
+      frame = requestAnimationFrame(animate);
+    }
+  };
   $('skip').onclick = () => { cancelAnimationFrame(frame); advance(steps.length, true); };
   $('again').onclick = () => play(battle);
   frame = requestAnimationFrame(animate);
   showPanel('arena');
 }
+
+// Leave the replay at the current turn when the user moves away.
+function pauseAway() {
+  if (($('arena').hidden || document.hidden) && !$('pause').disabled &&
+      !$('battlefield').classList.contains('paused')) $('pause').click();
+}
+document.addEventListener('panelchange', pauseAway);
+document.addEventListener('visibilitychange', pauseAway);
 
 $('sync').addEventListener('click', () => run(sync));
 $('raid').addEventListener('click', () => run(raid));

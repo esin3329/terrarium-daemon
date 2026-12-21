@@ -12,7 +12,7 @@ export function showPanel(id) {
   byId('editor').hidden = byId('placement-info').hidden = byId('habitat').querySelector('.board-stage').hidden = !editing;
   byId('care').hidden = editing;
   byId('habitat').classList.toggle('editing', editing);
-  byId('editor').dispatchEvent(new Event('modechange'));
+  document.dispatchEvent(new Event('panelchange'));
   for (const tab of tabs) tab.setAttribute('aria-pressed', String(tab.dataset.panel === id));
   settings.open = false;
   window.scrollTo(0, 0);

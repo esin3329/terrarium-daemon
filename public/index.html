@@ -145,17 +145,32 @@
     </section>
     <section id="arena" hidden>
       <div class="line heading"><h2><svg><use href="#play"/></svg>전투 리플레이</h2><small id="parity"></small></div>
-      <div class="fight">
-        <div>공격 진영<div id="attack" class="grid"></div></div><em>VS</em>
-        <div>방어 진영<div id="defend" class="grid"></div></div>
+      <div id="battlefield" aria-label="태양문 전장">
+        <div class="scoreboard">
+          <div><b id="left-side">공격</b><span id="left-count"></span><progress id="left-life" aria-label="공격 진영 체력" value="0"></progress></div>
+          <strong id="turn">대기</strong>
+          <div><b id="right-side">방어</b><span id="right-count"></span><progress id="right-life" aria-label="방어 진영 체력" value="0"></progress></div>
+        </div>
+        <div class="squad" id="left-squad"></div>
+        <div class="squad" id="right-squad"></div>
+        <div id="battle-idle">태양문 전장<small>침공을 시작하거나 우편함에서 전투를 선택하세요.</small></div>
+        <div id="battle-call"></div>
       </div>
       <progress class="replay-bar" id="timeline" aria-label="리플레이 진행률" value="0" max="1"></progress>
       <div class="line controls">
         <select id="speed" aria-label="재생 속도"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+        <button id="pause" disabled>일시정지</button>
         <button id="again" disabled>다시 보기</button><button id="skip" disabled>건너뛰기</button>
       </div>
       <div id="log" tabindex="0" aria-label="전투 기록">침공하거나 우편함에서 전투를 선택하세요.</div>
       <div id="verdict" role="status" hidden></div>
+      <details id="formation">
+        <summary>전투 배치 보기</summary>
+        <div class="fight">
+          <div>공격 진영<div id="attack" class="grid"></div></div><em>VS</em>
+          <div>방어 진영<div id="defend" class="grid"></div></div>
+        </div>
+      </details>
       <details id="report" hidden>
         <summary>전투 분석</summary>
         <div id="stats"></div>

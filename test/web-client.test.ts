@@ -153,6 +153,7 @@ describe('installable web client', () => {
     await new Promise<void>(resolve => install({ waitUntil: resolve }));
     const paths = [...creatures, ...Object.keys(effects), ...backgrounds, ...sounds, '/sfx.js', '/pixel-creatures.js'].map(path => '.' + path);
     paths.push('./habitat.js', './assets/bg/habitat.webp', './climate.js', './assets/bg/moonlit.webp');
+    paths.push('./battle-stage.js', './assets/bg/sun-gate.webp');
     for (const name of ['producer', 'guardian', 'predator', 'decomposer']) {
       paths.push('./assets/creatures/' + name + '.webp');
       for (const tier of [2, 3]) {
@@ -234,6 +235,7 @@ describe('web static hosting', () => {
         '/shared/report.js': 'text/javascript',
         '/habitat.js': 'text/javascript', '/assets/bg/habitat.webp': 'image/webp',
         '/climate.js': 'text/javascript', '/assets/bg/moonlit.webp': 'image/webp',
+        '/battle-stage.js': 'text/javascript', '/assets/bg/sun-gate.webp': 'image/webp',
         '/assets/creatures/decomposer.webp': 'image/webp',
         '/sfx.js': 'text/javascript', '/pixel-creatures.js': 'text/javascript', '/assets/sfx/place.wav': 'audio/wav',
       })) {
