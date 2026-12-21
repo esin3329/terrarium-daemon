@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { calculateOfflineYield, computePowerRating } from '../shared/battle.js';
+import { advanceSoil, calculateOfflineYield, computePowerRating, type Soil } from '../shared/battle.js';
 import { createStarterBoard, createUnit, getBoardCost, hydrateBoard, STARTER_BUDGET } from '../shared/units.js';
 import type { AsyncBattleOutcome, OfflineYield, ResourceCost, TerrariumBoard } from '../shared/types.js';
 
@@ -58,7 +58,7 @@ export interface TerrariumStore {
   findUserIdByTokenHash(tokenHash: string): string | undefined;
   getSnapshot(userId: string): SnapshotRow | undefined;
   syncSnapshot(userId: string, board: TerrariumBoard, powerRating: number, nowSec: number):
-    { offlineYield: OfflineYield; row: SnapshotRow };
+    { offlineYield: OfflineYield; row: SnapshotRow; soil: Soil };
   seedBotSnapshots(nowSec: number): number;
   findOpponent(attackerId: string, powerRating: number): SnapshotRow | undefined;
   getAutoRaidEligibleUserIds(nowSec: number, intervalSec: number, limit?: number): string[];
@@ -81,6 +81,10 @@ type Counts = { raids: number; wins: number; claims: number };
 type PlayerProgress = { daily: Counts; lifetime: Counts; resetInSeconds: number };
 
 export const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS soil (
+    user_id TEXT PRIMARY KEY,
+    leaves INTEGER NOT NULL, organic INTEGER NOT NULL, nutrients INTEGER NOT NULL
+  );`,
   `CREATE TABLE IF NOT EXISTS player_progress (
     user_id TEXT PRIMARY KEY,
     day INTEGER NOT NULL,
@@ -203,7 +207,12 @@ export abstract class SqliteStoreBase {
            board_json = excluded.board_json,
            last_synced_at = excluded.last_synced_at`,
         userId, board.biomeId, powerRating, available.biomass - biomass, available.spores - spores, JSON.stringify(board), nowSec);
-      return { offlineYield, row: this.getSnapshot(userId)! };
+      const [prior] = this.rows<Soil>('SELECT leaves, organic, nutrients FROM soil WHERE user_id = ?', userId);
+      const soil = advanceSoil(previousBoard ?? board, prior ?? { leaves: 0, organic: 0, nutrients: 0 }, offlineYield.elapsedSeconds);
+      this.run(`INSERT INTO soil (user_id, leaves, organic, nutrients) VALUES (?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET leaves = excluded.leaves, organic = excluded.organic,
+          nutrients = excluded.nutrients`, userId, soil.leaves, soil.organic, soil.nutrients);
+      return { offlineYield, row: this.getSnapshot(userId)!, soil };
     });
   }
 

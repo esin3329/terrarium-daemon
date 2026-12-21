@@ -97,12 +97,37 @@ export function calculateOfflineYield(board: TerrariumBoard, lastSyncedAtSec: nu
 /** Resident decomposers recycle one nutrient per pair of producer levels
  * and predator level. Each nutrient contributes one gross biomass/minute. */
 export function nutrientRate(board: TerrariumBoard): number {
+  const { leaves, organic } = litterRates(board);
+  return Math.min(5, Math.floor(leaves / 2), organic);
+}
+
+export function litterRates(board: TerrariumBoard) {
   let leaves = 0, remains = 0;
   for (const unit of board.units) {
     if (unit.role === 'PRODUCER') leaves += unit.level;
     if (unit.role === 'PREDATOR') remains += unit.level;
   }
-  return Math.min(5, Math.floor(leaves / 2), remains);
+  return { leaves, organic: remains };
+}
+
+// Store sixtieths rather than rounding on each sync. A saturated store
+// stops decomposition and keeps surplus substrate for the next interval.
+export type Soil = { leaves: number; organic: number; nutrients: number };
+export const SOIL_SCALE = 60;
+export const SOIL_LIMIT = 120;
+export function advanceSoil(board: TerrariumBoard, soil: Soil, elapsedSeconds: number): Soil {
+  const seconds = Math.max(0, Math.min(MAX_OFFLINE_SECONDS, Math.floor(elapsedSeconds)));
+  const rate = litterRates(board);
+  const capacity = SOIL_LIMIT * SOIL_SCALE;
+  const leaves = soil.leaves + rate.leaves * seconds;
+  const organic = soil.organic + rate.organic * seconds;
+  const active = rate.leaves >= 2 && rate.organic > 0;
+  const converted = active ? Math.min(Math.floor(leaves / 2), organic, 5 * seconds, capacity - soil.nutrients) : 0;
+  return {
+    leaves: Math.min(capacity, leaves - 2 * converted),
+    organic: Math.min(capacity, organic - converted),
+    nutrients: soil.nutrients + converted,
+  };
 }
 
 /** Device time corresponding to the start of the last credited server second.

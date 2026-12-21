@@ -5,6 +5,7 @@ import {
   REWARDS,
   calculateOfflineYield,
   nutrientRate,
+  advanceSoil,
   estimateOfflineYield,
   idleClockOrigin,
   computePowerRating,
@@ -142,6 +143,20 @@ describe('offline yield (server timestamps)', () => {
     expect(rate(5, 3)).toBe(2);
     expect(rate(10, 1)).toBe(1);
     expect(rate(10, 10)).toBe(5);
+  });
+
+  it('stores litter while dormant, catches up at five per minute and stops at capacity', () => {
+    const starter = createStarterBoard();
+    const dormant = { ...starter, units: starter.units.filter(u => u.role !== 'PREDATOR') };
+    const empty = { leaves: 0, organic: 0, nutrients: 0 };
+    const leaves = advanceSoil(dormant, empty, 120);
+    expect(leaves).toEqual({ ...empty, leaves: 480 });
+    const stock = { ...leaves, organic: 240 };
+    const active = advanceSoil(starter, stock, 60);
+    expect(active).toEqual({ leaves: 120, organic: 60, nutrients: 300 });
+    expect(advanceSoil(starter, advanceSoil(starter, stock, 23), 37)).toEqual(active);
+    expect(advanceSoil(starter, empty, -1)).toEqual(empty);
+    expect(advanceSoil(starter, empty, 999999)).toEqual({ leaves: 7200, organic: 7200, nutrients: 7200 });
   });
 
   it('never lets upkeep make income negative', () => {

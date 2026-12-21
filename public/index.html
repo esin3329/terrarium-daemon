@@ -50,7 +50,7 @@
     <div class="metric"><svg><use href="#leaf"/></svg>바이오매스<strong id="bio"></strong><small id="net"></small></div>
     <div class="metric"><svg><use href="#dots"/></svg>포자<strong id="spores"></strong><small id="rate"></small></div>
     <div class="metric"><svg><use href="#bolt"/></svg>전투력<strong id="power"></strong><small id="count"></small></div>
-      <div class="metric"><svg><use href="#roots"/></svg>양분<strong id="nutrients"></strong><small>바이오매스/분</small></div>
+      <div class="metric"><svg><use href="#roots"/></svg>양분<strong id="nutrients"></strong><small id="soil-rate"></small></div>
     </div>
     <details class="settings">
       <summary aria-label="설정"><svg><use href="#gear"/></svg></summary>
@@ -84,7 +84,7 @@
       <p>생산자의 낙엽과 포식자의 잔해가 땅으로 돌아오면 분해자가 양분을 만들어요.</p>
       <div id="species"></div>
       <p>생산자 레벨 합 2와 포식자 레벨 합 1이 한 쌍을 이룰 때마다 분해자가 한 단계 자라요. 최대 5단계이며 전투 칸을 차지하지 않아요.</p>
-      <small>양분은 매분 바이오매스에 합산됩니다. 방치 정산에는 마지막으로 저장된 배치가 적용됩니다.</small>
+      <small>분해자는 레벨당 매분 바이오매스 1을 추가로 생산해요. 활동 중에는 낙엽 2와 유기물 1을 양분 1로 바꿔 별도로 저장해요. 저장량은 각각 최대 120이며 마지막으로 저장한 배치로 정산합니다.</small>
     </section>
     <section id="editor" class="editor" hidden>
       <div class="line heading"><h2><svg><use href="#leaf"/></svg>내 테라리움</h2><div class="line editor-actions"><button id="pixel-art" type="button" aria-pressed="true">픽셀 아트</button><button id="reset">초기 배치</button></div></div>
@@ -141,6 +141,16 @@
     <button data-panel="arena"><svg><use href="#play"/></svg>전투 기록</button>
     <button id="raid"><svg><use href="#swords"/></svg><span id="raidLabel">침공</span></button>
   </nav>
+  <details id="soil">
+    <summary>토양 순환 <span id="soil-flow"></span></summary>
+    <div class="soil-stores">
+      <label>낙엽 <output id="leaves"></output><meter id="leaf-meter" min="0" max="120"></meter></label>
+      <label>유기물 <output id="organic"></output><meter id="organic-meter" min="0" max="120"></meter></label>
+      <label>양분 <output id="stock"></output><meter id="stock-meter" min="0" max="120"></meter></label>
+    </div>
+    <small>낙엽 2 + 유기물 1 → 양분 1 · 분당 최대 5개 분해 · 각 120개까지 저장</small>
+    <p id="soil-detail"></p>
+  </details>
   <div class="feedback line"><span id="status" role="status">연결 중…</span><span id="idle"></span></div>
   <div class="journey">
     <button id="guide-open" hidden>첫 플레이 안내</button>

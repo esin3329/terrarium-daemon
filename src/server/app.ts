@@ -218,13 +218,14 @@ export function createApp({
     const syncedAtMs = nowMs();
     const nowSec = Math.floor(syncedAtMs / 1000);
     const powerRating = computePowerRating(board);
-    const { row, offlineYield } = db.syncSnapshot(userId, board, powerRating, nowSec);
+    const { row, offlineYield, soil } = db.syncSnapshot(userId, board, powerRating, nowSec);
 
     return c.json({
       ok: true,
       board,
       powerRating,
       offlineYield,
+      soil,
       totals: { biomass: row.biomass, spores: row.spores },
       syncedAt: row.last_synced_at,
       syncedAtMs,

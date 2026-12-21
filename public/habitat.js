@@ -1,4 +1,4 @@
-import { nutrientRate } from './shared/battle.js';
+import { advanceSoil, litterRates, nutrientRate, SOIL_LIMIT, SOIL_SCALE } from './shared/battle.js';
 
 const byId = id => document.getElementById(id);
 const panels = document.querySelectorAll('.layout > section');
@@ -58,9 +58,31 @@ for (const button of residents) {
   });
 }
 
+export function renderSoil(snapshot, elapsed) {
+  const empty = { leaves: 0, organic: 0, nutrients: 0 };
+  const board = snapshot?.board ?? { units: [] };
+  const soil = advanceSoil(board, snapshot?.soil ?? empty, elapsed);
+  const inputs = litterRates(board);
+  const next = advanceSoil(board, soil, 60);
+  const rate = (next.nutrients - soil.nutrients) / SOIL_SCALE;
+  const quantity = value => Math.floor(value / SOIL_SCALE);
+  byId('nutrients').textContent = quantity(soil.nutrients);
+  byId('soil-rate').textContent = '+' + Number(rate.toFixed(1)) + '/분 예상';
+  byId('soil-flow').textContent = `낙엽 ${quantity(soil.leaves)} · 유기물 ${quantity(soil.organic)} → 양분 ${quantity(soil.nutrients)}`;
+  for (const [label, meter, value] of [
+    ['leaves', 'leaf-meter', soil.leaves], ['organic', 'organic-meter', soil.organic],
+    ['stock', 'stock-meter', soil.nutrients],
+  ]) {
+    byId(label).textContent = quantity(value) + '/' + SOIL_LIMIT;
+    byId(meter).value = value / SOIL_SCALE;
+  }
+  const state = quantity(soil.nutrients) === SOIL_LIMIT ? '양분 가득 참' :
+    nutrientRate(board) ? '분해 중' : '휴면';
+  byId('soil-detail').textContent = `${state} · 매분 낙엽 +${inputs.leaves}, 유기물 +${inputs.organic} 유입 · 마지막 저장 배치 기준 예상치`;
+}
+
 export function renderHabitat(board) {
   const nutrients = nutrientRate(board);
-  byId('nutrients').textContent = '+' + nutrients;
   byId('species').replaceChildren();
   for (const button of residents) {
     const { role } = button.dataset;
@@ -73,7 +95,7 @@ export function renderHabitat(board) {
       PRODUCER: `광합성 · 포자 +${levels / 2}/분`,
       GUARDIAN: '테라리움 방어 중',
       PREDATOR: `사냥 중 · 유지비 ${levels}/분`,
-      DECOMPOSER: nutrients ? `낙엽 분해 중 · 양분 +${nutrients}/분` : '휴면 · 낙엽과 잔해가 필요해요',
+      DECOMPOSER: nutrients ? `뿌리 공급 · 바이오매스 +${nutrients}/분` : '휴면 · 낙엽과 잔해가 필요해요',
     }[role];
     const summary = colony ? (level ? 'Lv.' + level : '휴면') :
       group.length ? `${group.length}마리 · 최고 Lv.${level}` : '미배치';

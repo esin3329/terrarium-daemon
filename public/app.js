@@ -8,7 +8,7 @@ import {
 import { isMuted, toggleMuted, playSfx } from './sfx.js';
 import { battleReport } from './shared/report.js';
 import { pixelCreature } from './pixel-creatures.js';
-import { portrait, renderHabitat, showPanel } from './habitat.js';
+import { portrait, renderHabitat, renderSoil, showPanel } from './habitat.js';
 
 const $ = id => document.getElementById(id);
 const names = { PRODUCER: '생산자', PREDATOR: '포식자', GUARDIAN: '수호자' };
@@ -191,6 +191,7 @@ function persistSnapshot() {
 function hud() {
   const saved = snapshot?.board ?? { units: [] };
   const idle = estimateOfflineYield(snapshot, Date.now());
+  renderSoil(snapshot, idle?.elapsedSeconds ?? 0);
   const rates = calculateOfflineYield(board, 0, 120);
   const upkeep = board.units.reduce((sum, u) => sum + (u.role === 'PREDATOR' ? u.level : 0), 0)
     * PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN;
@@ -457,7 +458,7 @@ async function sync() {
   updateCooldown(result.raidCooldownSeconds);
   syncedRevision = revision;
   totals = result.totals;
-  snapshot = { userId, board: result.board, syncedAt: result.syncedAt, receivedAtMs, idleOriginMs };
+  snapshot = { userId, board: result.board, soil: result.soil, syncedAt: result.syncedAt, receivedAtMs, idleOriginMs };
   persistSnapshot();
   scheduleHud();
   if (revision === boardRevision) {
