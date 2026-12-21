@@ -69,6 +69,10 @@ function inspect() {
 for (const button of residents) {
   button.addEventListener('click', () => {
     selected = button.dataset.role;
+    if (!byId('habitat').classList.contains('still') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      button.animate([{ scale: '1' }, { scale: '1.12 .87', offset: .25 },
+        { scale: '.96 1.12', translate: '0 -12%' }, { scale: '1' }], { duration: 420 });
+    }
     inspect();
     byId('care').open = true;
   });
