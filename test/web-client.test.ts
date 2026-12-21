@@ -127,7 +127,7 @@ describe('installable web client', () => {
     expect(wav.subarray(8, 12).toString()).toBe('WAVE');
   });
 
-  it('precaches creatures, backgrounds, VFX and sound effects during installation', async () => {
+  it('precaches both creature styles, backgrounds, VFX and sound effects during installation', async () => {
     const addAll = vi.fn();
     let install!: (event: { waitUntil: (promise: Promise<void>) => void }) => void;
     new Script(asset('sw.js')).runInNewContext({
@@ -139,7 +139,7 @@ describe('installable web client', () => {
       },
     });
     await new Promise<void>(resolve => install({ waitUntil: resolve }));
-    const paths = [...creatures, ...Object.keys(effects), ...backgrounds, ...sounds, '/sfx.js'].map(path => '.' + path);
+    const paths = [...creatures, ...Object.keys(effects), ...backgrounds, ...sounds, '/sfx.js', '/pixel-creatures.js'].map(path => '.' + path);
     expect(addAll).toHaveBeenCalledWith(expect.arrayContaining(paths));
   });
 
@@ -149,6 +149,7 @@ describe('installable web client', () => {
     expect(html.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi))
       .toEqual(['<script type="module" src="app.js"></script>']);
     expect(asset('app.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
+    expect(asset('pixel-creatures.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
     expect(asset('sfx.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
   });
 
@@ -210,7 +211,7 @@ describe('web static hosting', () => {
         '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript',
         '/shared/battle.js': 'text/javascript', '/shared/units.js': 'text/javascript',
         '/shared/report.js': 'text/javascript',
-        '/sfx.js': 'text/javascript', '/assets/sfx/place.wav': 'audio/wav',
+        '/sfx.js': 'text/javascript', '/pixel-creatures.js': 'text/javascript', '/assets/sfx/place.wav': 'audio/wav',
       })) {
         const response = await app.request(path);
         expect(response.status, path).toBe(200);

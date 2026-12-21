@@ -1,11 +1,11 @@
-const CACHE = 'terrarium-daemon-v14';
+const CACHE = 'terrarium-daemon-v15';
 const SHELL = [
   './shared/report.js',
   './assets/fx/fx_slash.png', './assets/fx/fx_reflect.png', './assets/fx/fx_spore.png',
   './sfx.js', './assets/sfx/place.wav', './assets/sfx/upgrade.wav',
   './assets/sfx/attack.wav', './assets/sfx/reflect.wav', './assets/sfx/win.wav',
   './assets/sfx/loss.wav', './assets/sfx/claim.wav',
-  './', './index.html', './style.css', './app.js', './manifest.webmanifest', './favicon.svg',
+  './', './index.html', './style.css', './app.js', './pixel-creatures.js', './manifest.webmanifest', './favicon.svg',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png', './shared/battle.js', './shared/units.js',
   './assets/bg/bg_moss_cave.jpg', './assets/bg/bg_battle_arena.jpg',

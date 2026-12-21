@@ -140,6 +140,12 @@ section,dialog { min-width: 0; border: 1px solid #2d513c; border-radius: 16px; b
 }
 .cell.selected { outline: 2px solid #caffaf; outline-offset: 1px; box-shadow: 0 0 12px #afff8340 }
 .sprite { object-fit: contain; pointer-events: none; user-select: none; stroke: none; width: 70%; height: 68%; filter: drop-shadow(0 2px 3px #0006) }
+.creature-art .pixel-creature { width: 100%; height: 100%; display: block }
+.creature-art .pixel-creature path { stroke: none }
+.creature-illustration { display: none; width: 100%; height: 100%; object-fit: contain }
+[data-creature-art="illustration"] .creature-illustration { display: block }
+[data-creature-art="illustration"] .pixel-creature { display: none }
+.editor-actions { justify-content: flex-end; flex-wrap: wrap }
 .cell .sprite { position: absolute; width: 96%; height: 86%; bottom: 11% }
 .cell small { position: absolute; top: 3%; left: 4%; font-size: 11px; color: currentColor;
   z-index: 2; padding: 1px 4px; border-radius: 8px; background: #07100dcc; text-shadow: 0 1px 2px #000;

@@ -7,6 +7,7 @@ import {
 } from './shared/units.js';
 import { isMuted, toggleMuted, playSfx } from './sfx.js';
 import { battleReport } from './shared/report.js';
+import { pixelCreature } from './pixel-creatures.js';
 
 const $ = id => document.getElementById(id);
 const names = { PRODUCER: '생산자', PREDATOR: '포식자', GUARDIAN: '수호자' };
@@ -26,11 +27,16 @@ function node(tag, text, className) {
 const tierOf = level => (level >= 8 ? 3 : level >= 4 ? 2 : 1);
 
 function creatureSprite(role, level) {
-  const img = node('img', undefined, 'sprite');
+  const tier = tierOf(level);
+  const wrap = node('span', undefined, 'sprite creature-art');
+  wrap.setAttribute('aria-hidden', 'true');
+  const img = node('img', undefined, 'creature-illustration');
   img.alt = '';
   img.decoding = 'async';
-  img.src = `assets/creatures/${role.toLowerCase()}_t${tierOf(level)}.png`;
-  return img;
+  img.loading = 'lazy';
+  img.src = `assets/creatures/${role.toLowerCase()}_t${tier}.png`;
+  wrap.append(pixelCreature(role, tier), img);
+  return wrap;
 }
 
 function sprite(role) {
@@ -726,6 +732,17 @@ $('compact').addEventListener('click', () => {
   const compact = document.body.classList.toggle('compact');
   $('compact').setAttribute('aria-pressed', String(compact));
   $('compact').lastChild.textContent = compact ? '전체 화면' : '컴팩트 바';
+});
+
+function setPixelArt(enabled) {
+  document.body.dataset.creatureArt = enabled ? 'pixel' : 'illustration';
+  $('pixel-art').setAttribute('aria-pressed', String(enabled));
+}
+setPixelArt(read('creatureArt') !== 'illustration');
+$('pixel-art').addEventListener('click', () => {
+  const enabled = $('pixel-art').getAttribute('aria-pressed') !== 'true';
+  setPixelArt(enabled);
+  save('creatureArt', enabled ? 'pixel' : 'illustration');
 });
 
 let installPrompt;
