@@ -1,5 +1,8 @@
-const CACHE = 'terrarium-daemon-v15';
+const CACHE = 'terrarium-daemon-v16';
 const SHELL = [
+  './habitat.js', './assets/bg/habitat.webp',
+  './assets/creatures/producer.webp', './assets/creatures/predator.webp',
+  './assets/creatures/guardian.webp', './assets/creatures/decomposer.webp',
   './shared/report.js',
   './assets/fx/fx_slash.png', './assets/fx/fx_reflect.png', './assets/fx/fx_spore.png',
   './sfx.js', './assets/sfx/place.wav', './assets/sfx/upgrade.wav',

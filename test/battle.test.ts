@@ -4,6 +4,7 @@ import {
   MAX_TICKS,
   REWARDS,
   calculateOfflineYield,
+  nutrientRate,
   estimateOfflineYield,
   idleClockOrigin,
   computePowerRating,
@@ -74,15 +75,15 @@ describe('offline income preview', () => {
   const syncedAt = 1_797_750_000;
 
   it.each([-3600000, 0, 5000])('projects the next server cutoff with a %i ms clock offset', offset => {
-    // Server sample at .700, 50 ms each way. After 74.213 local seconds
-    // the next request arrives at .700 + .050 + 74.213 + .050 = 75.013.
+    // Server sample at .700, 50 ms each way. After 73.213 local seconds
+    // the next request arrives at .700 + .050 + 73.213 + .050 = 74.013.
     const serverMs = syncedAt * 1000 + 700;
     const receivedAtMs = serverMs + offset + 50;
     const idleOriginMs = idleClockOrigin(receivedAtMs, 100, syncedAt, serverMs);
     const cached = JSON.parse(JSON.stringify({ board, receivedAtMs, idleOriginMs }));
-    expect(estimateOfflineYield(cached, receivedAtMs + 74199)?.biomassEarned).toBe(17);
-    expect(estimateOfflineYield(cached, receivedAtMs + 74213)).toEqual(
-      calculateOfflineYield(board, syncedAt, syncedAt + 75));
+    expect(estimateOfflineYield(cached, receivedAtMs + 73199)?.biomassEarned).toBe(19);
+    expect(estimateOfflineYield(cached, receivedAtMs + 73213)).toEqual(
+      calculateOfflineYield(board, syncedAt, syncedAt + 74));
   });
 
   it('ignores stalled requests and falls back for older or inconsistent responses', () => {
@@ -95,10 +96,10 @@ describe('offline income preview', () => {
   it.each([1000, -60000, 3600000])('ignores a fixed device offset of %i ms across reloads', offset => {
     const receivedAtMs = syncedAt * 1000 + offset + 900;
     const cached = JSON.parse(JSON.stringify({ board, syncedAt, receivedAtMs }));
-    const paid = calculateOfflineYield(board, syncedAt, syncedAt + 74);
-    expect(paid.biomassEarned).toBe(17);
-    expect(estimateOfflineYield(cached, receivedAtMs + 74999)).toEqual(paid);
-    expect(estimateOfflineYield(cached, receivedAtMs + 75000)?.biomassEarned).toBe(18);
+    const paid = calculateOfflineYield(board, syncedAt, syncedAt + 73);
+    expect(paid.biomassEarned).toBe(19);
+    expect(estimateOfflineYield(cached, receivedAtMs + 73999)).toEqual(paid);
+    expect(estimateOfflineYield(cached, receivedAtMs + 74000)?.biomassEarned).toBe(20);
   });
 
   it('requires a local anchor and respects rollback and the payout cap', () => {
@@ -123,11 +124,24 @@ describe('offline yield (server timestamps)', () => {
   });
 
   it('computes producer income and subtracts predator upkeep', () => {
-    // boardA: base 4 + producer lvl2*3 = 10 biomass/min; upkeep predator lvl3 = 3/min; spores 1 + 1 = 2/min
+    // base 4 + producer 6 + decomposer 1; upkeep 3/min; spores 2/min
     const res = calculateOfflineYield(boardA, 0, 600); // 10 minutes
     expect(res.biomassUpkeep).toBe(30);
-    expect(res.biomassEarned).toBe(100 - 30);
+    expect(res.biomassEarned).toBe(110 - 30);
     expect(res.sporesEarned).toBe(20);
+  });
+
+  it('limits recycling by both inputs and caps it at five', () => {
+    const rate = (producer: number, predator: number) => nutrientRate({
+      ...boardA, units: boardA.units.map(u => ({
+        ...u, level: u.role === 'PRODUCER' ? producer : predator,
+      })),
+    });
+    expect(nutrientRate({ ...boardA, units: [] })).toBe(0);
+    expect(rate(1, 3)).toBe(0);
+    expect(rate(5, 3)).toBe(2);
+    expect(rate(10, 1)).toBe(1);
+    expect(rate(10, 10)).toBe(5);
   });
 
   it('never lets upkeep make income negative', () => {

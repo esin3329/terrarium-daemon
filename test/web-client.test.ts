@@ -140,6 +140,10 @@ describe('installable web client', () => {
     });
     await new Promise<void>(resolve => install({ waitUntil: resolve }));
     const paths = [...creatures, ...Object.keys(effects), ...backgrounds, ...sounds, '/sfx.js', '/pixel-creatures.js'].map(path => '.' + path);
+    paths.push('./habitat.js', './assets/bg/habitat.webp');
+    for (const name of ['producer', 'guardian', 'predator', 'decomposer']) {
+      paths.push('./assets/creatures/' + name + '.webp');
+    }
     expect(addAll).toHaveBeenCalledWith(expect.arrayContaining(paths));
   });
 
@@ -211,6 +215,8 @@ describe('web static hosting', () => {
         '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript',
         '/shared/battle.js': 'text/javascript', '/shared/units.js': 'text/javascript',
         '/shared/report.js': 'text/javascript',
+        '/habitat.js': 'text/javascript', '/assets/bg/habitat.webp': 'image/webp',
+        '/assets/creatures/decomposer.webp': 'image/webp',
         '/sfx.js': 'text/javascript', '/pixel-creatures.js': 'text/javascript', '/assets/sfx/place.wav': 'audio/wav',
       })) {
         const response = await app.request(path);

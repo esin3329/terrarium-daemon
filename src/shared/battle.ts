@@ -80,7 +80,7 @@ export function calculateOfflineYield(board: TerrariumBoard, lastSyncedAtSec: nu
   const producers = board.units.filter((u) => u.role === 'PRODUCER');
   const predators = board.units.filter((u) => u.role === 'PREDATOR');
 
-  const biomassPerMin = 4 + producers.reduce((sum, u) => sum + 3 * u.level, 0);
+  const biomassPerMin = 4 + producers.reduce((sum, u) => sum + 3 * u.level, 0) + nutrientRate(board);
   const sporesPerMin = 1 + producers.reduce((sum, u) => sum + 0.5 * u.level, 0);
   const upkeepPerMin = predators.reduce((sum, u) => sum + PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN * u.level, 0);
 
@@ -92,6 +92,17 @@ export function calculateOfflineYield(board: TerrariumBoard, lastSyncedAtSec: nu
     sporesEarned: Math.floor(minutes * sporesPerMin),
     biomassUpkeep: upkeep,
   };
+}
+
+/** Resident decomposers recycle one nutrient per pair of producer levels
+ * and predator level. Each nutrient contributes one gross biomass/minute. */
+export function nutrientRate(board: TerrariumBoard): number {
+  let leaves = 0, remains = 0;
+  for (const unit of board.units) {
+    if (unit.role === 'PRODUCER') leaves += unit.level;
+    if (unit.role === 'PREDATOR') remains += unit.level;
+  }
+  return Math.min(5, Math.floor(leaves / 2), remains);
 }
 
 /** Device time corresponding to the start of the last credited server second.
