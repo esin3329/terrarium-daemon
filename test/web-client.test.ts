@@ -143,6 +143,11 @@ describe('installable web client', () => {
     paths.push('./habitat.js', './assets/bg/habitat.webp');
     for (const name of ['producer', 'guardian', 'predator', 'decomposer']) {
       paths.push('./assets/creatures/' + name + '.webp');
+      for (const tier of [2, 3]) {
+        const file = './assets/creatures/' + name + '-' + tier + '.webp';
+        expect(readFileSync('public/' + file).toString('ascii', 8, 12)).toBe('WEBP');
+        paths.push(file);
+      }
     }
     expect(addAll).toHaveBeenCalledWith(expect.arrayContaining(paths));
   });

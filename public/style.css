@@ -245,6 +245,35 @@ dialog::backdrop { background: #030806bd }
 }
 
 /* Observation deck and resource strip */
+#care { margin: 8px 0 0; border: 1px solid #436e56; border-radius: 12px; background: #102921; scroll-margin-bottom: 90px }
+#care summary { cursor: pointer; padding: 10px 14px; color: #e9ffcb; font-weight: 700 }
+#care-name { color: #ffd98b }
+.care-body { display: grid; grid-template-columns: 1fr 1fr; align-items: center; padding: 0 14px 12px; gap: 16px }
+.care-body .line { flex-wrap: wrap; margin: 8px 0 }
+#forms { display: grid; grid-template-columns: repeat(3,1fr); gap: 5px }
+#forms figure { margin: 0; padding: 6px; text-align: center; color: #aabfb9; font-size: 12px; border-radius: 8px }
+#forms img { display: block; width: 100%; height: 70px; object-fit: contain; margin-bottom: 5px }
+#forms .current { background: #214636; box-shadow: inset 0 0 0 1px #78c992; color: #eeffe6 }
+#individual { max-width: 100% }
+#care-hint { color: #c6d8c5; font-size: 12px }
+#care-result { color: #ffdc92 }
+#feed { border-color: #a689bb; color: #efccff }
+#grow { background: #265539; color: #c9ffb2 }
+#habitat .resident[data-role=PREDATOR]:is([data-level="8"],[data-level="9"],[data-level="10"]) { width: 14% }
+@media (max-width: 800px) {
+  .care-body { grid-template-columns: minmax(0,1fr); gap: 10px }
+  #forms img { height: 52px }
+  #forms figure { font-size: 11px }
+  #individual { width: 100% }
+  #habitat .resident[data-role=PREDATOR]:is([data-level="8"],[data-level="9"],[data-level="10"]) { width: 19% }
+}
+#soil { margin: 8px 0; padding: 10px 14px; background: #102b26; border: 1px solid #345849; border-radius: 10px }
+#soil summary { cursor: pointer; color: #f2dcba; font-weight: bold }
+#soil-flow { display: inline-block; margin-left: 6px; font-size: 12px; color: #d9b2ff }
+.soil-stores { display: grid; gap: 12px; grid-template-columns: repeat(3,minmax(0,1fr)); margin: 12px 0 }
+.soil-stores output { display: block; font-size: 12px; color: #bfe9ce }
+.soil-stores meter { display: block; width: 100% }
+#soil-detail { margin: 5px 0; color: #bcdfcd; font-size: 12px }
 body { background: radial-gradient(ellipse at top,#193f32,#071817 75%); color: #fff3d4 }
 main { width: min(1220px,96%,max(840px,160dvh)); padding-top: 0 }
 header { display: grid; grid-template-columns: auto 1fr auto; gap: 3%; min-height: 72px }
@@ -299,6 +328,70 @@ h1 img { width: 42px }
 }
 @media (prefers-reduced-motion: no-preference) {
   .resident:not(.dormant) img { animation: idle-motion 2.9s ease-in-out infinite alternate }
+  .resident[data-role=PRODUCER] { animation: forage 9s infinite }
+  .resident[data-role=PREDATOR] { animation: stalk 13s infinite }
+  .resident[data-role=GUARDIAN] { animation: patrol 21s infinite }
+  .resident[data-role=DECOMPOSER]:not(.dormant) { animation: compost 11s infinite }
+  #habitat .resident:is(:hover,:focus-visible),
+  #habitat .resident:is(:hover,:focus-visible) img { animation-play-state: paused }
+  @keyframes forage {
+    0%, 72%, 100% { translate: 0 0 }
+    12%, 35% { translate: 16% -9% }
+    22%, 48% { translate: 32% 4% }
+    56% { translate: 14% -6% }
+  }
+  @keyframes stalk {
+    0%, 28%, 100% { translate: 0 0 }
+    38% { translate: -5% 1% }
+    42%, 54% { translate: -18% 5% }
+    76% { translate: 4% -3% }
+  }
+  @keyframes patrol {
+    0%, 90%, 100% { translate: 0 0 }
+    42%, 60% { translate: -38% 7% }
+  }
+  @keyframes compost {
+    0%, 88%, 100% { translate: 0 0 }
+    35%, 60% { translate: 30% 2% }
+    42%, 52% { translate: 31% 5%; rotate: 5deg }
+  }
+  .weather i { position: absolute; pointer-events: none }
+  .cascade { left: 40%; top: 15%; width: 10%; height: 27%; opacity: .26;
+    background: repeating-linear-gradient(#fff0 0 12px,#cffaff 15px,#fff0 28px);
+    mask-image: radial-gradient(ellipse,#000,transparent 70%); animation: fall .85s linear infinite }
+  @keyframes fall { to { background-position-y: 56px } }
+  .ripples { left: 42%; top: 51%; width: 12%; height: 3%; border-radius: 50%;
+    border: 2px solid #d6ffff; animation: ripple 3s ease-out infinite }
+  @keyframes ripple { from { scale: .2 } to { scale: 1.6; opacity: 0 } }
+  .sunbeam { inset: 0; background: linear-gradient(55deg,transparent 25%,#fff9ae55 30%,transparent 35%);
+    clip-path: inset(0 0 48%); animation: shimmer 6s ease-in-out infinite alternate }
+  .fireflies { left: 26%; top: 31%; width: 4px; height: 4px; background: #fffc94;
+    box-shadow: 0 0 8px 3px #faff67; animation: drift 7s ease-in-out infinite }
+  .fireflies:nth-child(5) { left: 82%; top: 34%; animation-delay: -4s }
+  .fireflies:nth-child(6) { left: 54%; top: 38%; animation-delay: -2s }
+  @keyframes drift {
+    0%,100% { opacity: 0 }
+    30% { opacity: 1; translate: 14px -8px }
+    80% { opacity: .4; translate: -16px -35px }
+  }
+  #habitat:has([data-role=PRODUCER]:not([hidden])) .litter {
+    left: 21%; top: 44%; width: 1.6%; aspect-ratio: 2; border-radius: 100% 0;
+    background: #efac45; box-shadow: inset 0 -2px #96532b; animation: shed 9s infinite }
+  @keyframes shed {
+    0%, 39%, 86%, 100% { opacity: 0 }
+    43% { opacity: 1 }
+    62% { left: 27%; top: 52%; rotate: 120deg }
+    78% { opacity: 1; left: 33%; top: 78%; rotate: 220deg }
+    86% { left: 35%; top: 80%; rotate: 240deg }
+  }
+  #habitat:has([data-role=DECOMPOSER]:not(.dormant)) .network {
+    inset: 78% 18% 4% 12%; background: radial-gradient(ellipse,#ef77ff88,transparent 70%);
+    animation: shimmer 2.6s ease-in-out infinite alternate }
+  @keyframes shimmer { to { opacity: .08; translate: 3% } }
+  #habitat.still * { animation: none }
+  #habitat.still .weather { display: none }
+  #field-note { pointer-events: none }
+  @media (max-width: 680px) { .cascade { left: 38%; width: 12% } }
   .resident:not(.dormant) img + img { animation-delay: -1.4s }
   .resident[data-role=PRODUCER] img { animation-duration: 1.7s }
   @keyframes idle-motion { to { transform: scale(.98,1.045) rotate(2deg) } }

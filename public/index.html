@@ -50,7 +50,7 @@
     <div class="metric"><svg><use href="#leaf"/></svg>바이오매스<strong id="bio"></strong><small id="net"></small></div>
     <div class="metric"><svg><use href="#dots"/></svg>포자<strong id="spores"></strong><small id="rate"></small></div>
     <div class="metric"><svg><use href="#bolt"/></svg>전투력<strong id="power"></strong><small id="count"></small></div>
-      <div class="metric"><svg><use href="#roots"/></svg>양분<strong id="nutrients"></strong><small>바이오매스/분</small></div>
+      <div class="metric"><svg><use href="#roots"/></svg>양분<strong id="nutrients"></strong><small id="soil-rate"></small></div>
     </div>
     <details class="settings">
       <summary aria-label="설정"><svg><use href="#gear"/></svg></summary>
@@ -60,25 +60,46 @@
       <button id="compact" aria-pressed="false"><svg><use href="#screen"/></svg>컴팩트 바</button>
       <button id="install"><svg><use href="#download"/></svg>앱 설치</button></div>
         <button id="sync"><svg><use href="#refresh"/></svg>동기화</button>
+        <button id="motion" aria-pressed="true">생태계 움직임</button>
       </section>
     </details>
   </header>
   <div class="layout">
     <section id="observe" aria-label="이끼 숲 생태계">
       <div id="habitat">
+        <div class="weather" aria-hidden="true">
+          <i class="cascade"></i><i class="ripples"></i><i class="sunbeam"></i>
+          <i class="fireflies"></i><i class="fireflies"></i><i class="fireflies"></i>
+          <i class="litter"></i><i class="network"></i>
+        </div>
         <button class="resident" data-role="PRODUCER"></button>
         <button class="resident" data-role="GUARDIAN"></button>
         <button class="resident" data-role="PREDATOR"></button>
         <button class="resident" data-role="DECOMPOSER"></button>
         <div id="field-note" aria-live="polite"></div>
       </div>
+      <details id="care">
+        <summary>생물 돌보기 · <span id="care-name"></span></summary>
+        <div class="care-body">
+          <div id="forms"></div>
+          <div>
+            <select id="individual" aria-label="돌볼 개체 선택"></select>
+            <div class="line">
+              <button id="feed">먹이 주기</button>
+              <button id="grow">강화</button>
+            </div>
+            <div id="care-hint"></div>
+            <strong id="care-result" role="status"></strong>
+          </div>
+        </div>
+      </details>
     </section>
     <section id="codex" hidden>
       <h2>이끼 숲 도감</h2>
       <p>생산자의 낙엽과 포식자의 잔해가 땅으로 돌아오면 분해자가 양분을 만들어요.</p>
       <div id="species"></div>
-      <p>생산자 레벨 합 2와 포식자 레벨 합 1이 한 쌍을 이룰 때마다 분해자가 한 단계 자라요. 최대 5단계이며 전투 칸을 차지하지 않아요.</p>
-      <small>양분은 매분 바이오매스에 합산됩니다. 방치 정산에는 마지막으로 저장된 배치가 적용됩니다.</small>
+      <p>생산자 레벨 합 2와 포식자 레벨 합 1이 한 쌍을 이룰 때마다 뿌리에 바이오매스를 분당 1씩 더 공급해요. 최대 5쌍까지 적용됩니다.</p>
+      <small>관찰 화면에서 생물을 선택해 돌보세요. 레벨 4와 8에 진화합니다. 분해자는 전투 칸을 차지하지 않고 먹이를 먹으면 성장해요. 진화할 때마다 분당 최대 분해량이 5 → 6 → 7로 늘어납니다.</small>
     </section>
     <section id="editor" class="editor" hidden>
       <div class="line heading"><h2><svg><use href="#leaf"/></svg>내 테라리움</h2><div class="line editor-actions"><button id="pixel-art" type="button" aria-pressed="true">픽셀 아트</button><button id="reset">초기 배치</button></div></div>
@@ -135,6 +156,16 @@
     <button data-panel="arena"><svg><use href="#play"/></svg>전투 기록</button>
     <button id="raid"><svg><use href="#swords"/></svg><span id="raidLabel">침공</span></button>
   </nav>
+  <details id="soil">
+    <summary>토양 순환 <span id="soil-flow"></span></summary>
+    <div class="soil-stores">
+      <label>낙엽 <output id="leaves"></output><meter id="leaf-meter" min="0" max="120"></meter></label>
+      <label>유기물 <output id="organic"></output><meter id="organic-meter" min="0" max="120"></meter></label>
+      <label>양분 <output id="stock"></output><meter id="stock-meter" min="0" max="120"></meter></label>
+    </div>
+    <small>낙엽 2 + 유기물 1 → 양분 1 · 분당 최대 <span id="limit"></span>개 분해 · 각 120개까지 저장</small>
+    <p id="soil-detail"></p>
+  </details>
   <div class="feedback line"><span id="status" role="status">연결 중…</span><span id="idle"></span></div>
   <div class="journey">
     <button id="guide-open" hidden>첫 플레이 안내</button>
