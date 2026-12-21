@@ -487,8 +487,6 @@ h1 img { width: 42px }
   .resident[data-role=PREDATOR] { animation: stalk 13s infinite }
   .resident[data-role=GUARDIAN] { animation: patrol 13s infinite }
   .resident[data-role=DECOMPOSER]:not(.dormant) { animation: compost 9s infinite }
-  #habitat .resident:is(:hover,:focus-visible),
-  #habitat .resident:is(:hover,:focus-visible) img { animation-play-state: paused }
   @keyframes forage {
     0%, 72%, 100% { translate: 0 0 }
     12%, 35% { translate: 16% -9% }
@@ -529,7 +527,7 @@ h1 img { width: 42px }
     30% { opacity: 1; translate: 14px -8px }
     80% { opacity: .4; translate: -16px -35px }
   }
-  #habitat:has([data-role=PRODUCER]:not([hidden])) .litter {
+  #habitat:not(.editing):has([data-role=PRODUCER]:not([hidden])) .litter {
     left: 21%; top: 44%; width: 1.6%; aspect-ratio: 2; border-radius: 100% 0;
     background: #efac45; box-shadow: inset 0 -2px #96532b; animation: shed 9s infinite }
   @keyframes shed {
@@ -672,8 +670,13 @@ nav button[aria-pressed=true] { background: #123c31; border-color: #97efb0; box-
     animation: stretch 9s infinite, blink 4.5s steps(1) infinite
   }
   @keyframes blink { 0%, 77%, 100% { opacity: 0 } 74% { opacity: 1 } }
-  #habitat:not(.still):has(.resident:is(:hover,:focus-visible)) .resident::after,
-  #habitat:not(.still):has(.resident:is(:hover,:focus-visible)) :is(.resident,.litter,.sap,.prey) { animation-play-state: paused }
+  /* Pause the entire cycle together. Touch browsers can retain :hover after a tap. */
+  #habitat:not(.still):has(.resident:focus-visible) .resident::after,
+  #habitat:not(.still):has(.resident:focus-visible) :is(.resident,.resident img,.litter,.sap,.prey) { animation-play-state: paused }
+  @media (hover: hover) {
+    #habitat:not(.still):has(.resident:hover) .resident::after,
+    #habitat:not(.still):has(.resident:hover) :is(.resident,.resident img,.litter,.sap,.prey) { animation-play-state: paused }
+  }
 }
 
 #growth-track { display: flex; align-items: center; gap: 14px; padding: 10px 8px 2px; color: #ceefbb; font-size: 13px }
