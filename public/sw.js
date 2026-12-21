@@ -1,4 +1,4 @@
-const CACHE = 'terrarium-daemon-v16';
+const CACHE = 'terrarium-daemon-v17';
 const SHELL = [
   './habitat.js', './assets/bg/habitat.webp',
   './assets/creatures/producer.webp', './assets/creatures/predator.webp',

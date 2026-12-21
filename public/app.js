@@ -740,6 +740,21 @@ $('compact').addEventListener('click', () => {
   $('compact').lastChild.textContent = compact ? '전체 화면' : '컴팩트 바';
 });
 
+const motion = $('motion');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+function updateMotion() {
+  const enabled = !reduced.matches && read('motion') !== 'off';
+  motion.disabled = reduced.matches;
+  motion.setAttribute('aria-pressed', String(enabled));
+  $('habitat').classList.toggle('still', !enabled);
+}
+motion.addEventListener('click', () => {
+  save('motion', motion.getAttribute('aria-pressed') === 'true' ? 'off' : 'on');
+  updateMotion();
+});
+reduced.addEventListener('change', updateMotion);
+updateMotion();
+
 function setPixelArt(enabled) {
   document.body.dataset.creatureArt = enabled ? 'pixel' : 'illustration';
   $('pixel-art').setAttribute('aria-pressed', String(enabled));
