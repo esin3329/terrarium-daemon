@@ -10,7 +10,7 @@ import { ENGINE_VERSION, computePowerRating, resolveAsyncBattle, validateBoard }
 import type { TerrariumBoard } from '../shared/types.js';
 import { hydrateBoard, MAX_UNIT_LEVEL, MIN_UNIT_LEVEL } from '../shared/units.js';
 import { extractBearerToken, generateGuestUserId, generateToken, hashToken } from './auth.js';
-import { InsufficientResourcesError, type BattleRow, type TerrariumStore } from './store.js';
+import { FeedingError, InsufficientResourcesError, type BattleRow, type TerrariumStore } from './store.js';
 
 const UnitSchema = z.object({
   id: z.string().min(1).max(32),
@@ -26,6 +26,11 @@ const UserId = z.string().min(3).max(64);
 
 const GuestSchema = z.object({ userId: UserId.or(z.literal('')).optional() });
 const SyncSchema = z.object({
+  feed: z.object({
+    role: z.enum(['PRODUCER', 'PREDATOR', 'GUARDIAN', 'DECOMPOSER']),
+    unitId: z.string().min(1).max(32).optional(),
+    revision: z.number().int().nonnegative(),
+  }).optional(),
   board: z.object({
     biomeId: z.string().min(1).max(32),
     units: z.array(UnitSchema).min(1).max(24),
@@ -161,6 +166,7 @@ export function createApp({
   }
 
   app.onError((err, c) => {
+    if (err instanceof FeedingError) return c.json({ error: err.message }, 409);
     if (err instanceof InsufficientResourcesError) {
       return c.json({ error: 'INSUFFICIENT_RESOURCES', required: err.required, available: err.available }, 400);
     }
@@ -218,13 +224,15 @@ export function createApp({
     const syncedAtMs = nowMs();
     const nowSec = Math.floor(syncedAtMs / 1000);
     const powerRating = computePowerRating(board);
-    const { row, offlineYield } = db.syncSnapshot(userId, board, powerRating, nowSec);
+    const { row, offlineYield, soil, care } = db.syncSnapshot(userId, board, powerRating, nowSec, body.feed);
 
     return c.json({
       ok: true,
       board,
       powerRating,
       offlineYield,
+      soil,
+      care,
       totals: { biomass: row.biomass, spores: row.spores },
       syncedAt: row.last_synced_at,
       syncedAtMs,
