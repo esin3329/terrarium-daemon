@@ -101,10 +101,80 @@ section,dialog { min-width: 0; border: 1px solid #2d513c; border-radius: 16px; b
   #board .cell small { top: auto; bottom: 8%; left: 1px }
   #board .cell .sprite { bottom: 20% }
 }
-#arena {
-  background: linear-gradient(165deg, rgba(11, 18, 14, 0.80), rgba(13, 22, 18, 0.74)),
-    url("assets/bg/bg_battle_arena.jpg") center / cover no-repeat;
+#arena { background: #0d2421 }
+.layout > #arena:not(#observe) { max-width: 1080px }
+#battlefield {
+  isolation: isolate; position: relative; overflow: hidden; border-radius: 14px;
+  background: #173433 url("assets/bg/sun-gate.webp") center / cover no-repeat;
+  aspect-ratio: 2.15; margin-top: 12px; box-shadow: inset 0 0 25px #041510aa
 }
+.scoreboard { position: absolute; inset: 0 0 auto; display: grid; grid-template-columns: 1fr 22% 1fr;
+  justify-items: center; background: linear-gradient(#031512ef,#031512aa,transparent); padding: 12px 0 25px }
+.scoreboard > div { width: 84%; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 5px; color: #a9f4d1 }
+.scoreboard > div:last-child { color: #ffc591 }
+.scoreboard progress { width: 100%; height: 9px; color: inherit; background: #112722 }
+#turn { font-size: clamp(14px,1.5vw,22px); color: #fff0ab; text-shadow: 0 2px 5px #000 }
+#battle-idle,#battle-call {
+  position: absolute; left: 50%; translate: -50% 0; border: 1px solid #ffdc8e85;
+  text-align: center; background: #091b18e6; color: #fff3c5; border-radius: 9px
+}
+#battle-idle { top: 44%; width: min(90%,400px); padding: 14px; font-size: 22px; font-weight: 700 }
+#battle-idle small { display: block; margin: 6px auto; color: #d4e3da }
+#battle-call { bottom: 3%; padding: 4px 14px; white-space: nowrap; font-weight: 700 }
+#battle-call:empty { display: none }
+.squad { position: absolute; top: 30%; bottom: 14%; width: 42%; display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr)); grid-auto-rows: 1fr; gap: 3% }
+#left-squad { left: 4%; direction: rtl; --direction: 1 }
+#right-squad { right: 4%; --direction: -1 }
+.squad[data-size=pair] { grid-template-columns: repeat(2,minmax(0,1fr)) }
+.squad[data-size=group] { grid-template-columns: repeat(4,minmax(0,1fr)) }
+.squad[data-size=army] { grid-template-columns: repeat(6,minmax(0,1fr)) }
+.fighter { position: relative; min-height: 0; direction: ltr }
+.fighter::before { content: ''; position: absolute; inset: 75% 8% 6%; border-radius: 50%;
+  background: radial-gradient(ellipse,#03170ff0,transparent 72%) }
+.fighter > img:first-child { position: absolute; width: 100%; height: 92%; object-fit: contain;
+  object-position: bottom; filter: drop-shadow(0 3px 3px #051711aa); transform-origin: center bottom }
+#left-squad .fighter:not(.PRODUCER) > img:first-child,
+#right-squad .fighter.PRODUCER > img:first-child { scale: -1 1 }
+.fighter progress { position: absolute; width: 68%; left: 16%; bottom: 0; height: 6%; max-height: 6px;
+  min-height: 3px; outline: 1px solid #14272a; color: #98fa99 }
+#right-squad progress { color: #ffa171 }
+.fighter.actor,.fighter.target { animation: none; outline: none; box-shadow: none }
+.fighter.actor::before { background: #ffe890; box-shadow: 0 0 14px #ffe265 }
+.fighter.target::before { background: #ff7961 }
+.fighter.fallen { opacity: .16; filter: grayscale(1) }
+.fighter:has(.dmg-pop) { z-index: 5 }
+.fighter .dmg-pop { font-size: clamp(13px,1.6vw,22px) }
+.shot { position: absolute; top: -5px; left: -5px; width: 10px; height: 10px; border-radius: 50%;
+  background: white; box-shadow: 0 0 5px 3px currentColor,0 0 14px 6px currentColor; pointer-events: none; z-index: 3 }
+.shot.counter { color: #87eaff }
+#formation { margin-top: 10px }
+#formation summary { cursor: pointer; color: #bce9c8 }
+#arena .controls { flex-wrap: wrap }
+@media (max-width: 680px) {
+  #battlefield { aspect-ratio: 1.03 }
+  .scoreboard { font-size: 11px }
+  .scoreboard > div { gap: 2px }
+  .scoreboard progress { height: 5px }
+  .squad { top: 24%; bottom: 15%; gap: 4% 1% }
+  .squad[data-size=party] { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .squad[data-size=army] { grid-template-columns: repeat(4,minmax(0,1fr)) }
+  #battle-call { font-size: 11px; padding: 4px 6px; width: max-content; max-width: 98%; white-space: normal; word-break: keep-all }
+  #arena .controls > * { padding: 6px; font-size: 12px }
+  #arena .heading { flex-wrap: wrap }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:not(:has(#habitat.still)) .fighter.actor:not(.fallen) > img:first-child { animation: lunge .27s ease-out }
+  body:not(:has(#habitat.still)) .fighter.target:not(.fallen) > img:first-child { animation: recoil .3s ease-out }
+  body:not(:has(#habitat.still)) .fighter.fallen { animation: faint .4s ease-out }
+  body:not(:has(#habitat.still)) .winner .fighter:not(.fallen) > img:first-child { animation: celebrate .42s ease-out }
+  @keyframes lunge { 42% { translate: calc(26% * var(--direction)) -8%; rotate: calc(6deg * var(--direction)) } }
+  @keyframes recoil { 55% { translate: calc(-12% * var(--direction)) 0; filter: brightness(1.8) } }
+  @keyframes faint { from { opacity: 1 } to { translate: 0 8%; opacity: .16 } }
+  @keyframes celebrate { 48% { translate: 0 -12% } }
+  body:not(:has(#habitat.still)) #battlefield.paused * { animation-play-state: paused }
+}
+body:has(#habitat.still) #arena :is(.actor,.target,#verdict) { animation: none }
 .heading { border-bottom: 1px solid #2c4937; padding-bottom: 12px; min-height: 44px }
 .heading button,.row button,.tabs button,.controls > * { font-size: 13px; padding: 5px 11px }
 #tools,.tabs { margin: 14px 0 }
