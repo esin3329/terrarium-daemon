@@ -8,6 +8,7 @@ import {
 import { isMuted, toggleMuted, playSfx } from './sfx.js';
 import { battleReport } from './shared/report.js';
 import { pixelCreature } from './pixel-creatures.js';
+import { portrait, renderHabitat, showPanel } from './habitat.js';
 
 const $ = id => document.getElementById(id);
 const names = { PRODUCER: '생산자', PREDATOR: '포식자', GUARDIAN: '수호자' };
@@ -26,7 +27,7 @@ function node(tag, text, className) {
 
 const tierOf = level => (level >= 8 ? 3 : level >= 4 ? 2 : 1);
 
-function creatureSprite(role, level) {
+function creatureSprite(role, level, combat = false) {
   const tier = tierOf(level);
   const wrap = node('span', undefined, 'sprite creature-art');
   wrap.setAttribute('aria-hidden', 'true');
@@ -35,7 +36,10 @@ function creatureSprite(role, level) {
   img.decoding = 'async';
   img.loading = 'lazy';
   img.src = `assets/creatures/${role.toLowerCase()}_t${tier}.png`;
-  wrap.append(pixelCreature(role, tier), img);
+  // Keep the low-resolution sprite legible in narrow combat grids.
+  const pixel = combat ? pixelCreature(role, tier) : portrait(role);
+  pixel.classList.add('pixel-creature');
+  wrap.append(pixel, img);
   return wrap;
 }
 
@@ -122,6 +126,7 @@ function advanceGuide(step) {
 $('guide-close').addEventListener('click', () => setGuide(4));
 $('guide-open').addEventListener('click', () => setGuide(0));
 $('guide-go').addEventListener('click', () => {
+  showPanel(['editor', 'observe', 'mailbox', 'arena'][guideStep]);
   if (guideStep === 2) $('rewards').click();
   const target = $(guideSteps[guideStep][3]);
   target.scrollIntoView({ block: 'center' });
@@ -228,7 +233,7 @@ function hud() {
   $('guest').textContent = userId || '게스트';
 }
 
-function drawCell(cell, unit, front, active = false) {
+function drawCell(cell, unit, front, active = false, combat = false) {
   cell.replaceChildren();
   cell.className = 'cell';
   cell.classList.toggle('front', front);
@@ -243,11 +248,12 @@ function drawCell(cell, unit, front, active = false) {
   bar.max = bar.value = unit.hp;
   bar.setAttribute('aria-label', 'HP');
   const label = unit.role === 'GUARDIAN' ? '방' : names[unit.role][0];
-  cell.append(creatureSprite(unit.role, unit.level), node('small', `${label} Lv.${unit.level}`), bar);
+  cell.append(creatureSprite(unit.role, unit.level, combat), node('small', `${label} Lv.${unit.level}`), bar);
 }
 
 const unitAt = i => board.units.find(u => u.y * GRID_COLS + u.x === i);
 function renderBoard() {
+  renderHabitat(board);
   for (const [i, cell] of Array.from($('board').children).entries()) {
     const u = unitAt(i);
     const label = u ? `${names[u.role]} Lv.${u.level} · HP ${u.hp} · ATK ${u.atk}` : '빈칸';
@@ -523,6 +529,7 @@ async function claim(battles) {
 }
 
 function renderInbox() {
+  $('inbox').classList.toggle('unread', !!inbox?.unclaimedBattles.length);
   $('rewards').textContent = `보상 (${inbox?.unclaimedBattles.length ?? 0})`;
   $('defenses').textContent = `방어 (${inbox?.defenseReports.length ?? 0})`;
   $('rewards').setAttribute('aria-pressed', String(rewards));
@@ -562,7 +569,7 @@ function team(element, teamBoard, mirror) {
       const x = mirror ? GRID_COLS - 1 - col : col;
       const unit = teamBoard?.units.find(u => u.x === x && u.y === y);
       const cell = node('div');
-      drawCell(cell, unit, x === 0);
+      drawCell(cell, unit, x === 0, false, true);
       element.append(cell);
       if (unit) cells.set(unit.id, { cell, bar: cell.querySelector('progress'), name: names[unit.role] });
     }
@@ -701,14 +708,13 @@ function play(battle) {
   $('skip').onclick = () => { cancelAnimationFrame(frame); advance(steps.length, true); };
   $('again').onclick = () => play(battle);
   frame = requestAnimationFrame(animate);
-  $('arena').scrollIntoView({ block: 'nearest' });
+  showPanel('arena');
 }
 
 $('sync').addEventListener('click', () => run(sync));
 $('raid').addEventListener('click', () => run(raid));
 $('inbox').addEventListener('click', () => run(async () => {
   await loadInbox();
-  $('mailbox').scrollIntoView({ block: 'nearest' });
   status('우편함 업데이트 완료');
 }));
 $('all').addEventListener('click', () => run(() => claim(inbox.unclaimedBattles)));
