@@ -19,6 +19,14 @@ it('separates matching IDs, caps overkill and credits reflected kills to the def
   expect(highlights(teams.DEFENDER).mvp.dealt).toBe(2);
 });
 
+it('uses log order when a hit and a reflection eliminate two defenders on the same turn', () => {
+  const board = createStarterBoard();
+  const { log } = resolveAsyncBattle(board, board, 5918, true);
+  const { DEFENDER } = battleReport(board, board, log);
+  expect([...DEFENDER.values()].filter(row => row.fellAt === 36)).toHaveLength(2);
+  expect(highlights(DEFENDER).firstLoss?.unit.id).toBe('u02');
+});
+
 it('adds armour details only to local replays without changing the fight', () => {
   const board = createStarterBoard();
   const normal = resolveAsyncBattle(board, board, 42);
