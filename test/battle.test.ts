@@ -5,6 +5,7 @@ import {
   REWARDS,
   calculateOfflineYield,
   foodChain,
+  forestBalance,
   nutrientRate,
   advanceSoil,
   estimateOfflineYield,
@@ -86,20 +87,46 @@ it('moves and swaps residents while preserving order, identity and total cost', 
   expect(validateBoard(swapped)).toEqual([]);
 });
 
+describe('forest balance', () => {
+  const starter = createStarterBoard();
+  it('rewards balanced chains without penalizing a missing role', () => {
+    expect(forestBalance(starter)).toMatchObject({ score: 100, bonus: 1 });
+    expect(calculateOfflineYield(starter, 0, 60).biomassEarned).toBe(17);
+    for (const role of ['GUARDIAN', 'PRODUCER', 'PREDATOR']) {
+      const partial = { ...starter, units: starter.units.filter(u => u.role !== role) };
+      expect(forestBalance(partial)).toMatchObject({ score: 0, bonus: 0 });
+    }
+    const extra = structuredClone(starter);
+    extra.units.find(u => u.role === 'PRODUCER')!.level++;
+    expect(forestBalance(extra)).toMatchObject({ score: 80, bonus: 1, limit: 'grazers' });
+    expect(forestBalance(boardA)).toMatchObject({ limit: 'prey', bonus: 0 });
+  });
+
+  it('uses the saved colony for the same preview and payout when compost is limiting', () => {
+    const board = { ...starter, units: starter.units.map(u => ({ ...u, level: 7 })) };
+    expect(forestBalance(board)).toMatchObject({ score: 71, bonus: 0, limit: 'soil' });
+    expect(forestBalance(board, 4)).toMatchObject({ score: 85, bonus: 1 });
+    const cached = { board, care: { level: 4 }, receivedAtMs: 0 };
+    expect(estimateOfflineYield(cached, 60000)).toEqual(calculateOfflineYield(board, 0, 60, 4));
+    expect(calculateOfflineYield(board, 0, 60, 4).biomassEarned)
+      .toBe(calculateOfflineYield(board, 0, 60, 1).biomassEarned + 1);
+  });
+});
+
 describe('offline income preview', () => {
   const board = createStarterBoard();
   const syncedAt = 1_797_750_000;
 
   it.each([-3600000, 0, 5000])('projects the next server cutoff with a %i ms clock offset', offset => {
-    // Server sample at .700, 50 ms each way. After 73.213 local seconds
-    // the next request arrives at .700 + .050 + 73.213 + .050 = 74.013.
+    // Server sample at .700, 50 ms each way. After 72.213 local seconds
+    // the next request arrives at .700 + .050 + 72.213 + .050 = 73.013.
     const serverMs = syncedAt * 1000 + 700;
     const receivedAtMs = serverMs + offset + 50;
     const idleOriginMs = idleClockOrigin(receivedAtMs, 100, syncedAt, serverMs);
     const cached = JSON.parse(JSON.stringify({ board, receivedAtMs, idleOriginMs }));
-    expect(estimateOfflineYield(cached, receivedAtMs + 73199)?.biomassEarned).toBe(19);
-    expect(estimateOfflineYield(cached, receivedAtMs + 73213)).toEqual(
-      calculateOfflineYield(board, syncedAt, syncedAt + 74));
+    expect(estimateOfflineYield(cached, receivedAtMs + 72199)?.biomassEarned).toBe(20);
+    expect(estimateOfflineYield(cached, receivedAtMs + 72213)).toEqual(
+      calculateOfflineYield(board, syncedAt, syncedAt + 73));
   });
 
   it('ignores stalled requests and falls back for older or inconsistent responses', () => {
@@ -112,10 +139,10 @@ describe('offline income preview', () => {
   it.each([1000, -60000, 3600000])('ignores a fixed device offset of %i ms across reloads', offset => {
     const receivedAtMs = syncedAt * 1000 + offset + 900;
     const cached = JSON.parse(JSON.stringify({ board, syncedAt, receivedAtMs }));
-    const paid = calculateOfflineYield(board, syncedAt, syncedAt + 73);
-    expect(paid.biomassEarned).toBe(19);
-    expect(estimateOfflineYield(cached, receivedAtMs + 73999)).toEqual(paid);
-    expect(estimateOfflineYield(cached, receivedAtMs + 74000)?.biomassEarned).toBe(20);
+    const paid = calculateOfflineYield(board, syncedAt, syncedAt + 72);
+    expect(paid.biomassEarned).toBe(20);
+    expect(estimateOfflineYield(cached, receivedAtMs + 72999)).toEqual(paid);
+    expect(estimateOfflineYield(cached, receivedAtMs + 73000)?.biomassEarned).toBe(21);
   });
 
   it('requires a local anchor and respects rollback and the payout cap', () => {

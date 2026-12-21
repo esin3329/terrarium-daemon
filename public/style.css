@@ -486,6 +486,8 @@ h1 img { width: 42px }
   .resident[data-role=PRODUCER] { animation: forage 9s infinite }
   .resident[data-role=PREDATOR] { animation: stalk 13s infinite }
   .resident[data-role=GUARDIAN] { animation: patrol 13s infinite }
+  #habitat.grazing:not(.still) [data-role=GUARDIAN] { animation: graze 9s ease-in-out infinite }
+  #habitat:not(.hunting) [data-role=PREDATOR] { animation: none }
   .resident[data-role=DECOMPOSER]:not(.dormant) { animation: compost 9s infinite }
   @keyframes forage {
     0%, 72%, 100% { translate: 0 0 }
@@ -629,7 +631,7 @@ nav button[aria-pressed=true] { background: #123c31; border-color: #97efb0; box-
     92%, 97% { left: 84%; top: 55%; opacity: 1; scale: 1.6 }
     97% { opacity: 0 }
   }
-  #habitat:not(.editing,.still):has([data-role=PREDATOR]:not([hidden])) .prey {
+  #habitat.hunting:not(.editing,.still) .prey {
     width: 1%; aspect-ratio: 1; background: #f9ffa5; box-shadow: 0 0 7px #ffb;
     animation: dart 13s infinite
   }
@@ -639,12 +641,11 @@ nav button[aria-pressed=true] { background: #123c31; border-color: #97efb0; box-
     42% { opacity: 1; left: 55%; top: 20% }
     44%, 99% { opacity: 0; left: 55%; top: 20% }
   }
-  #habitat:not(.still) [data-role=GUARDIAN]::after {
+  #habitat:not(.still)[data-sky=rain] [data-role=GUARDIAN]::after {
     content: ''; position: absolute; inset: -12% -5% 0; border-radius: 60% 60% 30% 30%;
-    box-shadow: inset 0 4px 8px #afffff; animation: shield 13s infinite; pointer-events: none
+    box-shadow: inset 0 4px 8px #afffff; animation: shield 4s infinite; pointer-events: none
   }
   @keyframes shield { 0%, 37%, 56%, 100% { opacity: 0 } 42%, 49% { opacity: 1 } }
-  #habitat:not(.still)[data-sky=rain] [data-role=GUARDIAN]::after { animation-duration: 4s }
   #habitat:not(.still)[data-sky=mist] [data-role=PREDATOR] img { animation-duration: 5s }
   #habitat:not(.still)[data-light=night] [data-role=PRODUCER]::after {
     content: 'z Z'; color: #efffff; position: absolute; left: 85%; top: 10%;
@@ -672,10 +673,10 @@ nav button[aria-pressed=true] { background: #123c31; border-color: #97efb0; box-
   @keyframes blink { 0%, 77%, 100% { opacity: 0 } 74% { opacity: 1 } }
   /* Pause the entire cycle together. Touch browsers can retain :hover after a tap. */
   #habitat:not(.still):has(.resident:focus-visible) .resident::after,
-  #habitat:not(.still):has(.resident:focus-visible) :is(.resident,.resident img,.litter,.sap,.prey) { animation-play-state: paused }
+  #habitat:not(.still):has(.resident:focus-visible) :is(.resident,.resident img,.litter,.sap,.prey,.berry,.humus) { animation-play-state: paused }
   @media (hover: hover) {
     #habitat:not(.still):has(.resident:hover) .resident::after,
-    #habitat:not(.still):has(.resident:hover) :is(.resident,.resident img,.litter,.sap,.prey) { animation-play-state: paused }
+    #habitat:not(.still):has(.resident:hover) :is(.resident,.resident img,.litter,.sap,.prey,.berry,.humus) { animation-play-state: paused }
   }
 }
 
@@ -708,3 +709,72 @@ nav button[aria-pressed=true] { background: #123c31; border-color: #97efb0; box-
 #collect { background: #245636; color: #e2ffc3; border-color: #8acda2 }
 #collected { color: #ffe09b; font-size: 13px }
 #collected:empty { display: none }
+
+/* The orchard, grazing trail and soil all use the same nine-second cycle. */
+@media (prefers-reduced-motion: no-preference) {
+  #habitat:not(.still):has(.resident[data-role=DECOMPOSER]:not(.dormant)) [data-role=PRODUCER] img:first-child {
+    animation-name: stretch, bloom-pulse; animation-duration: 9s, 9s;
+    animation-iteration-count: infinite; animation-direction: normal
+  }
+  @keyframes bloom-pulse {
+    0%, 87%, 100% { filter: none }
+    95% { filter: brightness(1.22) drop-shadow(0 0 5px #e4ff76) }
+  }
+  #habitat.grazing:not(.editing,.still) .berry {
+    z-index: 1; width: clamp(8px,1.65%,20px); aspect-ratio: 1; border-radius: 35% 35% 50% 50%;
+    background: #ff714a; box-shadow: inset -3px -3px #b33137, inset 2px 2px #ffcf66, 0 0 8px #ffb047;
+    animation: fruit-drop 9s infinite
+  }
+  .berry::before { content: ''; position: absolute; background: #c2ef66; width: 65%; height: 32%; bottom: 96%; left: 44%; border-radius: 100% 0 }
+  #habitat.grazing:not(.editing,.still) .humus {
+    width: 1.2%; aspect-ratio: 1; background: #bd763d; box-shadow: inset 1px 2px #f5cb7a, 3px 3px #784026;
+    animation: sink 9s infinite
+  }
+  @keyframes fruit-drop {
+    0%, 2% { left: 15%; top: 37%; scale: .2; opacity: 0 }
+    7% { left: 18%; top: 32%; scale: 1; opacity: 1 }
+    16% { left: 31%; top: 45%; rotate: 95deg }
+    22% { left: 42%; top: 39%; rotate: 180deg }
+    31% { left: 56%; top: 48%; rotate: 320deg; opacity: 1; scale: 1 }
+    35%, 100% { left: 59%; top: 48%; opacity: 0; scale: 0 }
+  }
+  @keyframes graze {
+    0%, 13%, 72%, 100% { translate: 0 0 }
+    30%, 39% { translate: -62% 4% }
+    34% { translate: -62% 8%; rotate: -7deg }
+  }
+  @keyframes sink {
+    0%, 35% { left: 71%; top: 53%; opacity: 0 }
+    38% { left: 70%; top: 55%; opacity: 1 }
+    48% { left: 61%; top: 77%; opacity: 1 }
+    54%, 100% { left: 57%; top: 78%; opacity: 0 }
+  }
+}
+#habitat.editing ~ #ecosystem { display: none }
+#ecosystem { margin-top: 8px; background: #0c251e; border: 1px solid #365b49; border-radius: 12px; color: #c9f6cb }
+#ecosystem summary { cursor: pointer; display: flex; align-items: center; gap: 12px; padding: 9px 12px }
+#ecosystem summary::after { content: '▸' }
+#ecosystem[open] summary::after { transform: rotate(90deg) }
+#stability-bar { flex: 1; min-width: 0; width: 0; height: 14px }
+#bonus { color: #b9f489; font-weight: 600 }
+#population { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; padding: 0 8px }
+#population button { display: grid; grid-template-columns: auto auto; gap: 0 10px; justify-content: center; padding: 6px 2px }
+#population img { grid-row: span 2; width: 54px; height: 42px; object-fit: contain }
+#population small { color: #ade1c7 }
+#population .needs-care small, .strained #bonus { color: #ffc386 }
+#advice { margin: 7px 12px 9px; font-size: 13px; color: #d0e2d6; word-break: keep-all }
+@media (max-width: 680px) {
+  #ecosystem summary { font-size: 12px; gap: 7px }
+  #population { gap: 4px; padding: 0 5px }
+  #population button { grid-template-columns: 1fr; font-size: 11px; gap: 2px; justify-items: center }
+  #population img { width: 42px; height: 30px }
+  #population small { font-size: 10px }
+  #advice { font-size: 12px }
+  #field-note { white-space: normal; width: max-content; max-width: 97%; font-size: 10px }
+  #field-note strong { flex-shrink: 0 }
+  @keyframes graze {
+    0%, 13%, 72%, 100% { translate: 0 0 }
+    30%, 39% { translate: -38% 4% }
+    34% { translate: -38% 8%; rotate: -7deg }
+  }
+}

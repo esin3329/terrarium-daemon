@@ -76,7 +76,7 @@ namespace TerrariumDaemon.Shared
             return (int)JsRound(sum);
         }
 
-        public static OfflineYield CalculateOfflineYield(TerrariumBoard board, long lastSyncedAtSec, long nowSec)
+        public static OfflineYield CalculateOfflineYield(TerrariumBoard board, long lastSyncedAtSec, long nowSec, int colonyLevel = 1)
         {
             long elapsed = Math.Max(0, Math.Min(MaxOfflineSeconds, nowSec - lastSyncedAtSec));
             double minutes = elapsed / 60.0;
@@ -101,7 +101,13 @@ namespace TerrariumDaemon.Shared
             int grazed = Math.Min(leaves, appetite);
             int organic = grazed + remains;
             int nutrients = Math.Min(5, Math.Min(leaves / 2, organic));
-            double biomassPerMin = 4 + producerBiomass + nutrients;
+            // Match the weakest-link threshold in forestBalance, including missing roles.
+            int prey = grazed / 2;
+            int capacity = colonyLevel >= 8 ? 7 : colonyLevel >= 4 ? 6 : 5;
+            double load = leaves >= 2 ? Math.Min(leaves / 2.0, organic) : 0;
+            bool Fits(int a, int b) => Math.Min(a, b) > 0 && 5 * Math.Min(a, b) >= 4 * Math.Max(a, b);
+            bool stable = Fits(leaves, appetite) && Fits(prey, remains) && load > 0 && 5 * capacity >= 4 * load;
+            double biomassPerMin = 4 + producerBiomass + nutrients + (stable ? 1 : 0);
             double sporesPerMin = 1 + producerSpores;
 
             long gross = (long)Math.Floor(minutes * biomassPerMin);
