@@ -485,10 +485,8 @@ h1 img { width: 42px }
   .resident:not(.dormant) img { animation: idle-motion 2.9s ease-in-out infinite alternate }
   .resident[data-role=PRODUCER] { animation: forage 9s infinite }
   .resident[data-role=PREDATOR] { animation: stalk 13s infinite }
-  .resident[data-role=GUARDIAN] { animation: patrol 21s infinite }
-  .resident[data-role=DECOMPOSER]:not(.dormant) { animation: compost 11s infinite }
-  #habitat .resident:is(:hover,:focus-visible),
-  #habitat .resident:is(:hover,:focus-visible) img { animation-play-state: paused }
+  .resident[data-role=GUARDIAN] { animation: patrol 13s infinite }
+  .resident[data-role=DECOMPOSER]:not(.dormant) { animation: compost 9s infinite }
   @keyframes forage {
     0%, 72%, 100% { translate: 0 0 }
     12%, 35% { translate: 16% -9% }
@@ -506,9 +504,9 @@ h1 img { width: 42px }
     42%, 60% { translate: -38% 7% }
   }
   @keyframes compost {
-    0%, 88%, 100% { translate: 0 0 }
-    35%, 60% { translate: 30% 2% }
-    42%, 52% { translate: 31% 5%; rotate: 5deg }
+    0%, 26%, 90%, 100% { translate: 0 0 }
+    48%, 58% { translate: 34% 2% }
+    53% { translate: 36% 7%; rotate: 7deg }
   }
   .weather i { position: absolute; pointer-events: none }
   .cascade { left: 40%; top: 15%; width: 10%; height: 27%; opacity: .26;
@@ -529,15 +527,15 @@ h1 img { width: 42px }
     30% { opacity: 1; translate: 14px -8px }
     80% { opacity: .4; translate: -16px -35px }
   }
-  #habitat:has([data-role=PRODUCER]:not([hidden])) .litter {
+  #habitat:not(.editing):has([data-role=PRODUCER]:not([hidden])) .litter {
     left: 21%; top: 44%; width: 1.6%; aspect-ratio: 2; border-radius: 100% 0;
     background: #efac45; box-shadow: inset 0 -2px #96532b; animation: shed 9s infinite }
   @keyframes shed {
-    0%, 39%, 86%, 100% { opacity: 0 }
-    43% { opacity: 1 }
-    62% { left: 27%; top: 52%; rotate: 120deg }
-    78% { opacity: 1; left: 33%; top: 78%; rotate: 220deg }
-    86% { left: 35%; top: 80%; rotate: 240deg }
+    0%, 6%, 55%, 100% { opacity: 0 }
+    10% { opacity: 1 }
+    25% { left: 30%; top: 52%; rotate: 120deg }
+    44%, 51% { opacity: 1; left: 58%; top: 78%; rotate: 220deg }
+    55% { left: 57%; top: 77%; scale: .1 }
   }
   #habitat:has([data-role=DECOMPOSER]:not(.dormant)) .network {
     inset: 78% 18% 4% 12%; background: radial-gradient(ellipse,#ef77ff88,transparent 70%);
@@ -616,3 +614,97 @@ nav button[aria-pressed=true] { background: #123c31; border-color: #97efb0; box-
   .metric strong { display: block }
   #raidLabel { white-space: normal }
 }
+
+/* Keep the leaf, feeding and root pulse on one observation cycle. */
+@media (prefers-reduced-motion: no-preference) {
+  #habitat:not(.editing,.still):has(.resident[data-role=DECOMPOSER]:not(.dormant)) .sap {
+    width: 1.3%; aspect-ratio: 1; background: #fff8c1; border-radius: 50%;
+    box-shadow: 0 0 6px 3px #ffc343, 0 0 15px 6px #ff8be9; animation: root-flow 9s infinite linear
+  }
+  @keyframes root-flow {
+    0%, 54%, 98%, 100% { opacity: 0; left: 57%; top: 81% }
+    58% { opacity: 1; left: 60%; top: 84% }
+    69% { left: 70%; top: 79% }
+    80% { left: 79%; top: 71% }
+    92%, 97% { left: 84%; top: 55%; opacity: 1; scale: 1.6 }
+    97% { opacity: 0 }
+  }
+  #habitat:not(.editing,.still):has([data-role=PREDATOR]:not([hidden])) .prey {
+    width: 1%; aspect-ratio: 1; background: #f9ffa5; box-shadow: 0 0 7px #ffb;
+    animation: dart 13s infinite
+  }
+  @keyframes dart {
+    0%, 18%, 100% { opacity: 0; left: 48%; top: 22% }
+    23%, 36% { opacity: 1; left: 52%; top: 16% }
+    42% { opacity: 1; left: 55%; top: 20% }
+    44%, 99% { opacity: 0; left: 55%; top: 20% }
+  }
+  #habitat:not(.still) [data-role=GUARDIAN]::after {
+    content: ''; position: absolute; inset: -12% -5% 0; border-radius: 60% 60% 30% 30%;
+    box-shadow: inset 0 4px 8px #afffff; animation: shield 13s infinite; pointer-events: none
+  }
+  @keyframes shield { 0%, 37%, 56%, 100% { opacity: 0 } 42%, 49% { opacity: 1 } }
+  #habitat:not(.still)[data-sky=rain] [data-role=GUARDIAN]::after { animation-duration: 4s }
+  #habitat:not(.still)[data-sky=mist] [data-role=PREDATOR] img { animation-duration: 5s }
+  #habitat:not(.still)[data-light=night] [data-role=PRODUCER]::after {
+    content: 'z Z'; color: #efffff; position: absolute; left: 85%; top: 10%;
+    white-space: nowrap; text-shadow: 1px 2px #122; animation: doze 4s infinite
+  }
+  @keyframes doze { from { opacity: 0 } 45% { opacity: 1 } to { translate: 20% -100%; opacity: 0 } }
+  #habitat:not(.still) [data-role=PRODUCER] img:first-child { animation: stretch 9s infinite }
+  @keyframes stretch {
+    0%, 12%, 50%, 100% { scale: 1 }
+    6% { scale: .92 1.12; rotate: -5deg }
+    55%, 89% { scale: 1 .96 }
+  }
+
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #habitat:not(.still):not([data-light=night]) [data-role=PRODUCER]:is([data-level="1"],[data-level="2"],[data-level="3"])::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none; transform-origin: bottom center;
+    background: radial-gradient(ellipse 4% 1% at 54% 60%, #192412 90%, transparent),
+      radial-gradient(ellipse 4% 1% at 78% 57%, #192412 90%, transparent),
+      radial-gradient(ellipse 5% 7% at 54% 60%, #daf349 90%, transparent),
+      radial-gradient(ellipse 5% 7% at 78% 57%, #daf349 90%, transparent);
+    animation: stretch 9s infinite, blink 4.5s steps(1) infinite
+  }
+  @keyframes blink { 0%, 77%, 100% { opacity: 0 } 74% { opacity: 1 } }
+  /* Pause the entire cycle together. Touch browsers can retain :hover after a tap. */
+  #habitat:not(.still):has(.resident:focus-visible) .resident::after,
+  #habitat:not(.still):has(.resident:focus-visible) :is(.resident,.resident img,.litter,.sap,.prey) { animation-play-state: paused }
+  @media (hover: hover) {
+    #habitat:not(.still):has(.resident:hover) .resident::after,
+    #habitat:not(.still):has(.resident:hover) :is(.resident,.resident img,.litter,.sap,.prey) { animation-play-state: paused }
+  }
+}
+
+#growth-track { display: flex; align-items: center; gap: 14px; padding: 10px 8px 2px; color: #ceefbb; font-size: 13px }
+#habitat.editing ~ #growth-track { display: none }
+#forest-meter { flex: 1; min-width: 0; width: 0; height: 8px; accent-color: #99de73 }
+#upgrade-cost { color: #ffda92; font-size: 13px }
+#shortfall { color: #ffad90; font-size: 13px; font-weight: bold }
+#care-hint { margin-top: 5px }
+#preview { white-space: pre-line; line-height: 1.5; word-break: keep-all; margin-bottom: 6px }
+.compact #preview.warning { display: block }
+@media (max-width: 680px) {
+  #care[open] summary::after { content: '접기'; float: right; color: #a7ccba; font-size: 12px }
+  #forms { order: 2 }
+  #forms img { height: 38px }
+  .care-body .line { display: grid; grid-template-columns: 2fr 1fr 1.3fr; gap: 5px }
+  .care-body button, #editor #tools button { min-height: 42px; padding: 5px 2px; font-size: 12px }
+  .care-body #feed:only-child, .care-body .line:has(#grow[hidden]) #feed { grid-column: 1/-1 }
+  #editor #tools { margin: 8px 0 }
+  #editor #preview { font-size: 12px }
+  #growth-track { font-size: 12px }
+}
+
+#verdict { font-size: 13px; line-height: 1.65; word-break: keep-all }
+.highlights { border-top: 1px solid #fff2; margin-top: 6px; padding-top: 6px; color: #fff2d8 }
+.highlights b, .knockout { color: #ffcf7e }
+.highlights small { display: block; color: #b9e7d6; font-size: 13px; margin-top: 5px }
+#result-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; align-items: center; scroll-margin-bottom: 88px }
+#result-actions button { min-height: 42px; flex: auto; font-size: 13px }
+#collect { background: #245636; color: #e2ffc3; border-color: #8acda2 }
+#collected { color: #ffe09b; font-size: 13px }
+#collected:empty { display: none }

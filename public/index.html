@@ -80,11 +80,11 @@
     <div id="editor" hidden>
       <div class="line heading"><h2><svg><use href="#leaf"/></svg>전투 배치</h2><div class="line editor-actions"><button id="pixel-art" type="button" aria-pressed="true">픽셀 아트</button><button id="reset">초기 배치</button><button id="finish-edit">관찰로</button></div></div>
       <div id="tools" class="line">
-        <button aria-pressed="true"><svg><use href="#refresh"/></svg>역할 순환</button>
-        <button aria-pressed="false">레벨 +1</button><button aria-pressed="false">레벨 -1</button><button aria-pressed="false">지우기</button>
+        <button aria-pressed="true"><svg><use href="#refresh"/></svg>역할 변경</button>
+        <button aria-pressed="false">강화</button><button aria-pressed="false">약화</button><button aria-pressed="false">지우기</button>
         <button aria-pressed="false">이동</button>
       </div>
-      <div class="line hint"><span>전열 · 방어 +10%</span><button id="undo" disabled>한 단계 되돌리기</button></div>
+      <div class="line hint"><span>전열 · 방어 +10%</span><button id="undo" disabled>되돌리기</button></div>
       <div id="preview" role="status"></div>
       </div>
       <div id="habitat">
@@ -95,7 +95,7 @@
         <div class="weather" aria-hidden="true">
           <i class="cascade"></i><i class="ripples"></i><i class="sunbeam"></i>
           <i class="fireflies"></i><i class="fireflies"></i><i class="fireflies"></i>
-          <i class="litter"></i><i class="network"></i>
+          <i class="litter"></i><i class="network"></i><i class="sap"></i><i class="prey"></i>
         </div>
         <button class="resident" data-role="PRODUCER"></button>
         <button class="resident" data-role="GUARDIAN"></button>
@@ -118,6 +118,7 @@
       <div class="line legend"><span class="PRODUCER">생 · 생산자</span><span class="PREDATOR">포 · 포식자</span><span class="GUARDIAN">방 · 수호자</span></div>
       <div class="inspect line"><div id="unit"></div><div><b id="cost"></b><small id="afford"></small></div></div>
     </div>
+      <div id="growth-track"><span id="next-forest"></span><progress id="forest-meter" aria-label="숲 성장"></progress></div>
       <details id="care">
         <summary>생물 돌보기 · <span id="care-name"></span></summary>
         <div class="care-body">
@@ -129,6 +130,8 @@
               <button id="grow">강화</button>
               <button id="relocate">위치 이동</button>
             </div>
+            <div id="upgrade-cost"></div>
+            <div id="shortfall"></div>
             <div id="care-hint"></div>
             <strong id="care-result" role="status"></strong>
           </div>
@@ -164,6 +167,11 @@
       </div>
       <div id="log" tabindex="0" aria-label="전투 기록">침공하거나 우편함에서 전투를 선택하세요.</div>
       <div id="verdict" role="status" hidden></div>
+      <div id="result-actions" hidden>
+        <button id="adjust">배치 수정</button>
+        <button id="collect" class="claim" hidden>보상 받기</button>
+        <span id="collected" role="status"></span>
+      </div>
       <details id="formation">
         <summary>전투 배치 보기</summary>
         <div class="fight">
