@@ -48,6 +48,18 @@ function jpegDimensions(jpeg: Buffer) {
 }
 
 describe('installable web client', () => {
+  it('changes forest light, weather and growth at their boundaries and respects overrides', async () => {
+    const modulePath = '../public/climate.js';
+    const { forestClimate } = await import(modulePath);
+    const at = (hour: number, minute = 0) => new Date(2026, 11, 21, hour, minute);
+    expect([5, 6, 16, 17, 19, 20].map(h => forestClimate(at(h), 11).light))
+      .toEqual(['night', 'day', 'day', 'dusk', 'dusk', 'night']);
+    expect([11, 12, 19, 20].map(n => forestClimate(at(12), n).growth))
+      .toEqual(['young', 'bloom', 'bloom', 'ancient']);
+    expect(forestClimate(at(12, 14), 1).sky).not.toEqual(forestClimate(at(12, 15), 1).sky);
+    expect(forestClimate(at(12), 20, 'night', 'mist')).toEqual({ light: 'night', sky: 'mist', growth: 'ancient' });
+  });
+
   it('declares the desktop and mobile install screenshots', () => {
     expect(JSON.parse(asset('manifest.webmanifest')).screenshots).toEqual(screenshots);
   });
@@ -140,7 +152,8 @@ describe('installable web client', () => {
     });
     await new Promise<void>(resolve => install({ waitUntil: resolve }));
     const paths = [...creatures, ...Object.keys(effects), ...backgrounds, ...sounds, '/sfx.js', '/pixel-creatures.js'].map(path => '.' + path);
-    paths.push('./habitat.js', './assets/bg/habitat.webp');
+    paths.push('./habitat.js', './assets/bg/habitat.webp', './climate.js', './assets/bg/moonlit.webp');
+    paths.push('./battle-stage.js', './assets/bg/sun-gate.webp');
     for (const name of ['producer', 'guardian', 'predator', 'decomposer']) {
       paths.push('./assets/creatures/' + name + '.webp');
       for (const tier of [2, 3]) {
@@ -221,6 +234,8 @@ describe('web static hosting', () => {
         '/shared/battle.js': 'text/javascript', '/shared/units.js': 'text/javascript',
         '/shared/report.js': 'text/javascript',
         '/habitat.js': 'text/javascript', '/assets/bg/habitat.webp': 'image/webp',
+        '/climate.js': 'text/javascript', '/assets/bg/moonlit.webp': 'image/webp',
+        '/battle-stage.js': 'text/javascript', '/assets/bg/sun-gate.webp': 'image/webp',
         '/assets/creatures/decomposer.webp': 'image/webp',
         '/sfx.js': 'text/javascript', '/pixel-creatures.js': 'text/javascript', '/assets/sfx/place.wav': 'audio/wav',
       })) {
