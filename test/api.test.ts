@@ -42,6 +42,43 @@ const post = (path: string, body: unknown, id = 'alice') =>
     body: JSON.stringify(body),
   });
 
+describe('feeding and evolution', () => {
+  it('atomically spends soil once and rejects invalid targets without saving edits', async () => {
+    const board = createStarterBoard();
+    const unit = board.units[0];
+    const feed = { role: unit.role, unitId: unit.id, revision: 0 };
+    await post(sync, { board });
+    expect((await post(sync, { board, feed })).status).toBe(409);
+    clock += 120;
+    const before = await (await post(sync, { board })).json();
+    expect(before.soil.nutrients).toBe(240);
+    const bad = await post(sync, { board: boardA, feed: { ...feed, unitId: 'missing' } });
+    expect(await bad.json()).toEqual({ error: 'INVALID_TARGET' });
+    expect(JSON.parse(db.getSnapshot('alice')!.board_json)).toEqual(before.board);
+    const result = await (await post(sync, { board, feed })).json();
+    expect(result).toMatchObject({
+      care: { revision: 1, level: 1 }, soil: { nutrients: 120 },
+      totals: { biomass: before.totals.biomass + 6, spores: before.totals.spores + 1 },
+    });
+    expect(await (await post(sync, { board, feed })).json()).toEqual({ error: 'STALE_MEAL' });
+    expect(await (await post(sync, { board })).json()).toMatchObject({ soil: result.soil, totals: result.totals });
+  });
+
+  it('grows the colony independently of combat units and stops at level ten', async () => {
+    const board = createStarterBoard();
+    await post(sync, { board });
+    clock += 600;
+    for (let revision = 0; revision < 9; revision++) {
+      const res = await post(sync, { board, feed: { role: 'DECOMPOSER', revision } });
+      expect((await res.json()).care.level).toBe(revision + 2);
+    }
+    expect((await post(sync, { board, feed: { role: 'DECOMPOSER', revision: 9 } })).status).toBe(409);
+    expect(await (await post(sync, { board })).json()).toMatchObject({
+      care: { level: 10 }, soil: { nutrients: 120 }, board,
+    });
+  });
+});
+
 describe('GET /health', () => {
   it('reports ok', async () => {
     const res = await app.request('/health');

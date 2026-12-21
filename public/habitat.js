@@ -1,4 +1,4 @@
-import { advanceSoil, litterRates, nutrientRate, SOIL_LIMIT, SOIL_SCALE } from './shared/battle.js';
+import { advanceSoil, compostLimit, litterRates, nutrientRate, SOIL_LIMIT, SOIL_SCALE } from './shared/battle.js';
 
 const byId = id => document.getElementById(id);
 const panels = document.querySelectorAll('.layout > section');
@@ -31,14 +31,24 @@ const descriptions = {
   DECOMPOSER: ['분해자', '버섯 공벌레', '낙엽과 잔해를 분해해 뿌리로 양분을 돌려보내요.'],
 };
 
-export function portrait(role) {
+const evolutions = {
+  PRODUCER: ['꽃잎 정령', '고대 나무 정령'],
+  PREDATOR: ['화염 도마뱀', '숲의 용'],
+  GUARDIAN: ['수정 이끼 거북', '산맥 거북'],
+  DECOMPOSER: ['균사 공벌레', '균사 군주'],
+};
+export const tierOf = level => level >= 8 ? 3 : level >= 4 ? 2 : 1;
+export const formName = (role, level) => evolutions[role][tierOf(level) - 2] ?? descriptions[role][1];
+export function portrait(role, level = 1) {
   const img = new Image();
   img.alt = '';
-  img.src = 'assets/creatures/' + role.toLowerCase() + '.webp';
+  const tier = tierOf(level);
+  img.src = 'assets/creatures/' + role.toLowerCase() + (tier > 1 ? '-' + tier : '') + '.webp';
   return img;
 }
 
 let selected = 'DECOMPOSER';
+export const selectedRole = () => selected;
 function inspect() {
   for (const button of residents) {
     const active = button.dataset.role === selected;
@@ -48,22 +58,25 @@ function inspect() {
     title.textContent = button.getAttribute('aria-label');
     const detail = document.createElement('span');
     detail.textContent = button.dataset.activity;
-    byId('field-note').replaceChildren(portrait(selected), title, detail);
+    byId('field-note').replaceChildren(portrait(selected, Number(button.dataset.level)), title, detail);
   }
 }
 for (const button of residents) {
   button.addEventListener('click', () => {
     selected = button.dataset.role;
     inspect();
+    byId('care').open = true;
   });
 }
 
 export function renderSoil(snapshot, elapsed) {
   const empty = { leaves: 0, organic: 0, nutrients: 0 };
   const board = snapshot?.board ?? { units: [] };
-  const soil = advanceSoil(board, snapshot?.soil ?? empty, elapsed);
+  const level = snapshot?.care?.level ?? 1;
+  byId('limit').textContent = compostLimit(level);
+  const soil = advanceSoil(board, snapshot?.soil ?? empty, elapsed, level);
   const inputs = litterRates(board);
-  const next = advanceSoil(board, soil, 60);
+  const next = advanceSoil(board, soil, 60, level);
   const rate = (next.nutrients - soil.nutrients) / SOIL_SCALE;
   const quantity = value => Math.floor(value / SOIL_SCALE);
   byId('nutrients').textContent = quantity(soil.nutrients);
@@ -79,42 +92,44 @@ export function renderSoil(snapshot, elapsed) {
   const state = quantity(soil.nutrients) === SOIL_LIMIT ? '양분 가득 참' :
     nutrientRate(board) ? '분해 중' : '휴면';
   byId('soil-detail').textContent = `${state} · 매분 낙엽 +${inputs.leaves}, 유기물 +${inputs.organic} 유입 · 마지막 저장 배치 기준 예상치`;
+  return quantity(soil.nutrients);
 }
 
-export function renderHabitat(board) {
+export function renderHabitat(board, colonyLevel = 1) {
   const nutrients = nutrientRate(board);
   byId('species').replaceChildren();
   for (const button of residents) {
     const { role } = button.dataset;
-    const [label, name, description] = descriptions[role];
+    const [label, , description] = descriptions[role];
     const colony = role === 'DECOMPOSER';
-    const group = board.units.filter(u => u.role === role);
+    const group = board.units.filter(u => u.role === role).sort((a, b) => b.level - a.level);
     const levels = group.reduce((sum, unit) => sum + unit.level, 0);
-    const level = colony ? nutrients : Math.max(0, ...group.map(u => u.level));
+    const level = colony ? colonyLevel : group[0]?.level ?? 0;
+    button.dataset.level = level;
     const activity = {
       PRODUCER: `광합성 · 포자 +${levels / 2}/분`,
       GUARDIAN: '테라리움 방어 중',
       PREDATOR: `사냥 중 · 유지비 ${levels}/분`,
       DECOMPOSER: nutrients ? `뿌리 공급 · 바이오매스 +${nutrients}/분` : '휴면 · 낙엽과 잔해가 필요해요',
     }[role];
-    const summary = colony ? (level ? 'Lv.' + level : '휴면') :
+    const summary = colony ? 'Lv.' + level + (nutrients ? '' : ' · 휴면') :
       group.length ? `${group.length}마리 · 최고 Lv.${level}` : '미배치';
     button.hidden = !colony && !group.length;
     if (button.hidden && selected === role) selected = 'DECOMPOSER';
     button.dataset.activity = activity;
     button.setAttribute('aria-label', label + ' ' + summary);
-    button.classList.toggle('dormant', !level);
-    button.replaceChildren(portrait(role));
-    if ((colony && level >= 2) || group.length >= 2) button.append(portrait(role));
+    button.classList.toggle('dormant', colony && !nutrients);
+    button.replaceChildren(portrait(role, level));
+    if ((colony && nutrients >= 2) || group.length >= 2) button.append(portrait(role, group[1]?.level));
 
     const entry = document.createElement('article');
     const title = document.createElement('h3');
     const state = document.createElement('strong');
     const text = document.createElement('p');
-    title.textContent = name + ' · ' + label;
+    title.textContent = formName(role, level) + ' · ' + label;
     state.textContent = summary;
     text.textContent = description;
-    entry.append(portrait(role), title, state, text);
+    entry.append(portrait(role, level), title, state, text);
     byId('species').append(entry);
   }
   inspect();

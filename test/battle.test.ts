@@ -152,6 +152,8 @@ describe('offline yield (server timestamps)', () => {
     const leaves = advanceSoil(dormant, empty, 120);
     expect(leaves).toEqual({ ...empty, leaves: 480 });
     const stock = { ...leaves, organic: 240 };
+    expect(advanceSoil(starter, stock, 60, 4).nutrients).toBe(360);
+    expect(advanceSoil(starter, { ...stock, leaves: 600, organic: 300 }, 60, 8).nutrients).toBe(420);
     const active = advanceSoil(starter, stock, 60);
     expect(active).toEqual({ leaves: 120, organic: 60, nutrients: 300 });
     expect(advanceSoil(starter, advanceSoil(starter, stock, 23), 37)).toEqual(active);

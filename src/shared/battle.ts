@@ -115,14 +115,22 @@ export function litterRates(board: TerrariumBoard) {
 export type Soil = { leaves: number; organic: number; nutrients: number };
 export const SOIL_SCALE = 60;
 export const SOIL_LIMIT = 120;
-export function advanceSoil(board: TerrariumBoard, soil: Soil, elapsedSeconds: number): Soil {
+export const FOOD_COST = 2;
+export const FEED_REWARDS = {
+  PRODUCER: { biomass: 12, spores: 0 },
+  PREDATOR: { biomass: 0, spores: 3 },
+  GUARDIAN: { biomass: 6, spores: 1 },
+  DECOMPOSER: { biomass: 0, spores: 0 },
+} as const;
+export const compostLimit = (level: number) => level >= 8 ? 7 : level >= 4 ? 6 : 5;
+export function advanceSoil(board: TerrariumBoard, soil: Soil, elapsedSeconds: number, colonyLevel = 1): Soil {
   const seconds = Math.max(0, Math.min(MAX_OFFLINE_SECONDS, Math.floor(elapsedSeconds)));
   const rate = litterRates(board);
   const capacity = SOIL_LIMIT * SOIL_SCALE;
   const leaves = soil.leaves + rate.leaves * seconds;
   const organic = soil.organic + rate.organic * seconds;
   const active = rate.leaves >= 2 && rate.organic > 0;
-  const converted = active ? Math.min(Math.floor(leaves / 2), organic, 5 * seconds, capacity - soil.nutrients) : 0;
+  const converted = active ? Math.min(Math.floor(leaves / 2), organic, compostLimit(colonyLevel) * seconds, capacity - soil.nutrients) : 0;
   return {
     leaves: Math.min(capacity, leaves - 2 * converted),
     organic: Math.min(capacity, organic - converted),

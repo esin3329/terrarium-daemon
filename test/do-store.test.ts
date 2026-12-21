@@ -110,6 +110,19 @@ describe('Durable Object SQLite contract', () => {
     expect((await sync()).soil.nutrients).toBe(60);
   });
 
+  it('persists colony growth across reopens and does not spend the same meal twice', () => {
+    const board = createStarterBoard();
+    db.syncSnapshot('alice', board, 100, now);
+    const meal = { role: 'DECOMPOSER', revision: 0 } as const;
+    now += 120;
+    db.syncSnapshot('alice', board, 100, now, meal);
+    const reopened = new DoTerrariumStore(storage(sql));
+    expect(() => reopened.syncSnapshot('alice', board, 100, now, meal)).toThrow('STALE_MEAL');
+    expect(reopened.syncSnapshot('alice', board, 100, now)).toMatchObject({
+      soil: { nutrients: 120 }, care: { level: 2, revision: 1 },
+    });
+  });
+
   it('credits offline production once and rolls back an unaffordable sync', async () => {
     const token = await guest();
     const sync = (board = boardA) => post('terrarium/sync', { board }, token);

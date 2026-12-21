@@ -1,7 +1,13 @@
 import crypto from 'node:crypto';
-import { advanceSoil, calculateOfflineYield, computePowerRating, type Soil } from '../shared/battle.js';
+import {
+  advanceSoil, calculateOfflineYield, computePowerRating, FEED_REWARDS, FOOD_COST, SOIL_SCALE, type Soil,
+} from '../shared/battle.js';
 import { createStarterBoard, createUnit, getBoardCost, hydrateBoard, STARTER_BUDGET } from '../shared/units.js';
 import type { AsyncBattleOutcome, OfflineYield, ResourceCost, TerrariumBoard } from '../shared/types.js';
+
+export type Feed = { role: keyof typeof FEED_REWARDS; unitId?: string; revision: number };
+type Care = { revision: number; level: number };
+export class FeedingError extends Error {}
 
 export class InsufficientResourcesError extends Error {
   constructor(readonly required: ResourceCost, readonly available: ResourceCost) {
@@ -57,8 +63,8 @@ export interface TerrariumStore {
   createUser(userId: string, tokenHash: string, createdAt: number): boolean;
   findUserIdByTokenHash(tokenHash: string): string | undefined;
   getSnapshot(userId: string): SnapshotRow | undefined;
-  syncSnapshot(userId: string, board: TerrariumBoard, powerRating: number, nowSec: number):
-    { offlineYield: OfflineYield; row: SnapshotRow; soil: Soil };
+  syncSnapshot(userId: string, board: TerrariumBoard, powerRating: number, nowSec: number, feed?: Feed):
+    { offlineYield: OfflineYield; row: SnapshotRow; soil: Soil; care: Care };
   seedBotSnapshots(nowSec: number): number;
   findOpponent(attackerId: string, powerRating: number): SnapshotRow | undefined;
   getAutoRaidEligibleUserIds(nowSec: number, intervalSec: number, limit?: number): string[];
@@ -81,6 +87,9 @@ type Counts = { raids: number; wins: number; claims: number };
 type PlayerProgress = { daily: Counts; lifetime: Counts; resetInSeconds: number };
 
 export const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS creature_care (
+    user_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, level INTEGER NOT NULL
+  );`,
   `CREATE TABLE IF NOT EXISTS soil (
     user_id TEXT PRIMARY KEY,
     leaves INTEGER NOT NULL, organic INTEGER NOT NULL, nutrients INTEGER NOT NULL
@@ -179,7 +188,7 @@ export abstract class SqliteStoreBase {
     return this.rows<SnapshotRow>('SELECT * FROM terrarium_snapshots WHERE user_id = ?', userId)[0];
   }
 
-  syncSnapshot(userId: string, board: TerrariumBoard, powerRating: number, nowSec: number) {
+  syncSnapshot(userId: string, board: TerrariumBoard, powerRating: number, nowSec: number, feed?: Feed) {
     return this.atomic(() => {
       const prev = this.getSnapshot(userId);
       const previousBoard: TerrariumBoard | undefined = prev && JSON.parse(prev.board_json);
@@ -208,11 +217,34 @@ export abstract class SqliteStoreBase {
            last_synced_at = excluded.last_synced_at`,
         userId, board.biomeId, powerRating, available.biomass - biomass, available.spores - spores, JSON.stringify(board), nowSec);
       const [prior] = this.rows<Soil>('SELECT leaves, organic, nutrients FROM soil WHERE user_id = ?', userId);
-      const soil = advanceSoil(previousBoard ?? board, prior ?? { leaves: 0, organic: 0, nutrients: 0 }, offlineYield.elapsedSeconds);
+      const care = this.rows<Care>('SELECT revision, level FROM creature_care WHERE user_id = ?', userId)[0]
+        ?? { revision: 0, level: 1 };
+      const soil = advanceSoil(previousBoard ?? board, prior ?? { leaves: 0, organic: 0, nutrients: 0 },
+        offlineYield.elapsedSeconds, care.level);
+      if (feed) {
+        // The debit, grant and board sync share one transaction. A retried
+        // request must not debit the same meal twice, even after reconnect.
+        if (care.revision !== feed.revision) throw new FeedingError('STALE_MEAL');
+        if (soil.nutrients < FOOD_COST * SOIL_SCALE) throw new FeedingError('NO_FOOD');
+        if (feed.role === 'DECOMPOSER') {
+          if (feed.unitId || care.level >= 10) throw new FeedingError('INVALID_TARGET');
+          care.level++;
+        } else if (!board.units.some(unit => unit.id === feed.unitId && unit.role === feed.role)) {
+          throw new FeedingError('INVALID_TARGET');
+        }
+        soil.nutrients -= FOOD_COST * SOIL_SCALE;
+        care.revision++;
+        const reward = FEED_REWARDS[feed.role];
+        this.run('UPDATE terrarium_snapshots SET biomass = biomass + ?, spores = spores + ? WHERE user_id = ?',
+          reward.biomass, reward.spores, userId);
+        this.run(`INSERT INTO creature_care (user_id, revision, level) VALUES (?, ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET revision = excluded.revision, level = excluded.level`,
+          userId, care.revision, care.level);
+      }
       this.run(`INSERT INTO soil (user_id, leaves, organic, nutrients) VALUES (?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET leaves = excluded.leaves, organic = excluded.organic,
           nutrients = excluded.nutrients`, userId, soil.leaves, soil.organic, soil.nutrients);
-      return { offlineYield, row: this.getSnapshot(userId)!, soil };
+      return { offlineYield, row: this.getSnapshot(userId)!, soil, care };
     });
   }
 
