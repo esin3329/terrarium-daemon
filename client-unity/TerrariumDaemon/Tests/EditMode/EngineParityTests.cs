@@ -15,7 +15,7 @@ namespace TerrariumDaemon.Tests
     public class EngineParityTests
     {
         [Serializable] class BattleCase { public TerrariumBoard attacker; public TerrariumBoard defender; public int seed; public AsyncBattleOutcome expected; }
-        [Serializable] class YieldCase { public TerrariumBoard board; public long lastSyncedAt; public long now; public OfflineYield expected; }
+        [Serializable] class YieldCase { public TerrariumBoard board; public long lastSyncedAt; public long now; public int colonyLevel; public OfflineYield expected; }
         [Serializable] class PowerCase { public TerrariumBoard board; public int expected; }
         [Serializable] class UnitRuleCase { public string role; public int level, hp, atk, biomass, spores; }
         [Serializable] class Golden { public int engineVersion; public List<BattleCase> battles; public List<YieldCase> yields; public List<PowerCase> powers; public List<UnitRuleCase> unitRules; }
@@ -76,7 +76,7 @@ namespace TerrariumDaemon.Tests
         public void OfflineYieldMatchesServer()
         {
             foreach (var c in Load().yields)
-                Assert.AreEqual(JsonUtility.ToJson(c.expected), JsonUtility.ToJson(BattleEngine.CalculateOfflineYield(c.board, c.lastSyncedAt, c.now)));
+                Assert.AreEqual(JsonUtility.ToJson(c.expected), JsonUtility.ToJson(BattleEngine.CalculateOfflineYield(c.board, c.lastSyncedAt, c.now, c.colonyLevel)));
         }
 
         [Test]

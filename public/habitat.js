@@ -1,4 +1,4 @@
-import { advanceSoil, compostLimit, litterRates, nutrientRate, SOIL_LIMIT, SOIL_SCALE } from './shared/battle.js';
+import { advanceSoil, compostLimit, forestBalance, STABLE_AT, litterRates, nutrientRate, SOIL_LIMIT, SOIL_SCALE } from './shared/battle.js';
 
 const byId = id => document.getElementById(id);
 const panels = document.querySelectorAll('.layout > section');
@@ -31,9 +31,9 @@ showPanel('observe');
 
 const descriptions = {
   PRODUCER: ['생산자', '새싹 정령', '빛을 모아 바이오매스와 포자를 만들고 낙엽을 남겨요.'],
-  PREDATOR: ['포식자', '불꽃 도롱뇽', '적을 공격하고 잔해를 남겨요. 레벨당 매분 바이오매스 1을 소비해요.'],
-  GUARDIAN: ['수호자', '이끼 거북', '단단한 등껍질로 전열에서 동료를 지켜요.'],
-  DECOMPOSER: ['분해자', '버섯 공벌레', '낙엽과 잔해를 분해해 뿌리로 양분을 돌려보내요.'],
+  PREDATOR: ['육식동물', '불꽃 도롱뇽', '초식동물이 먹은 열매 2개마다 사냥감 1을 얻어요. 전투에서는 공격을 맡아요. 레벨당 매분 바이오매스 1을 소비해요.'],
+  GUARDIAN: ['초식동물', '이끼 거북', '열매를 먹고 배설물로 흙을 비옥하게 해요. 전투에서는 공격을 끌어와 동료를 지켜요.'],
+  DECOMPOSER: ['분해자', '버섯 공벌레', '낙엽과 유기물을 분해해 뿌리로 양분을 돌려보내요.'],
 };
 
 const evolutions = {
@@ -58,6 +58,7 @@ function inspect() {
   for (const button of residents) {
     const active = button.dataset.role === selected;
     button.setAttribute('aria-pressed', String(active));
+    population.querySelector('[data-kind=' + button.dataset.role + ']').setAttribute('aria-pressed', String(active));
     if (!active) continue;
     const title = document.createElement('strong');
     title.textContent = button.getAttribute('aria-label');
@@ -104,8 +105,49 @@ export function renderSoil(snapshot, elapsed) {
   return quantity(soil.nutrients);
 }
 
+const population = byId('population');
+population.addEventListener('click', event => {
+  const tile = event.target.closest('button');
+  if (!tile) return;
+  const resident = byId('habitat').querySelector('[data-role=' + tile.dataset.kind + ']');
+  if (!resident.hidden) resident.click();
+});
+
+function renderBalance(chain, hint) {
+  const { fruit, appetite, grazed, hunters, prey, hunted, load, capacity, score, bonus } = chain;
+  const habitat = byId('habitat');
+  habitat.classList.toggle('grazing', grazed > 0);
+  habitat.classList.toggle('hunting', hunted > 0);
+  byId('stability').textContent = '안정도 ' + score + '%';
+  byId('stability-bar').value = score;
+  byId('ecosystem').classList.toggle('strained', !bonus);
+  byId('bonus').textContent = bonus ? '바이오매스 +1/분' : STABLE_AT + '%부터 +1/분';
+  byId('advice').textContent = hint;
+  const statuses = {
+    PRODUCER: fruit > appetite ? '열매 풍부' : fruit < appetite ? '열매 부족' : '공급 적정',
+    GUARDIAN: grazed < appetite ? '먹이 부족' : '섭취 ' + grazed + '/분',
+    PREDATOR: hunted < hunters ? '사냥감 부족' : '사냥 ' + hunted + '/분',
+    DECOMPOSER: !load ? '휴면' : load > capacity ? '분해 과부하' : '분해 ' + load + '/분',
+  };
+  byId('balance-tip').textContent = hint + ' 매분 열매 ' + fruit + ' / 수요 ' + appetite +
+    ' · 사냥감 ' + prey + ' / 수요 ' + hunters + ' · 분해 수요 ' + load + ' / 용량 ' + capacity;
+  return statuses;
+}
+
 export function renderHabitat(board, colonyLevel = 1) {
   const nutrients = nutrientRate(board);
+  const chain = forestBalance(board, colonyLevel);
+  const hints = {
+    plants: '생산자를 늘려 열매를 더 공급하세요.',
+    grazers: '초식동물을 늘려 남는 열매를 활용하세요.',
+    prey: '생산자와 초식동물 레벨을 둘 다 높이거나 육식동물을 줄여 보세요.',
+    hunters: '육식동물을 늘려 사냥감 수급을 맞춰 보세요.',
+    soil: colonyLevel < 8 ? '분해자를 진화시켜 분해량을 높이세요.' : '생산량을 줄여 분해 부담을 낮춰 보세요.',
+    none: '먹이 공급과 소비가 균형을 이루고 있어요.',
+  };
+  byId('balance').textContent = '생태계 안정도 ' + chain.score + '% · ' +
+    (chain.bonus ? '바이오매스 +1/분' : STABLE_AT + '%부터 보너스');
+  const statuses = renderBalance(chain, hints[chain.limit]);
   byId('species').replaceChildren();
   for (const button of residents) {
     const { role } = button.dataset;
@@ -117,14 +159,26 @@ export function renderHabitat(board, colonyLevel = 1) {
     button.dataset.level = level;
     const activity = {
       PRODUCER: `광합성 · 포자 +${levels / 2}/분`,
-      GUARDIAN: '테라리움 방어 중',
-      PREDATOR: `사냥 중 · 유지비 ${levels}/분`,
-      DECOMPOSER: nutrients ? `뿌리 공급 · 바이오매스 +${nutrients}/분` : '휴면 · 낙엽과 잔해가 필요해요',
+      GUARDIAN: `열매 ${chain.grazed}/분 섭취 · 유기물 +${chain.grazed}/분`,
+      PREDATOR: `사냥 ${chain.hunted}/${chain.hunters} · 유지비 ${levels}/분`,
+      DECOMPOSER: nutrients ? `뿌리 공급 · 바이오매스 +${nutrients}/분` : '휴면 · 낙엽과 유기물이 필요해요',
     }[role];
     const summary = colony ? 'Lv.' + level + (nutrients ? '' : ' · 휴면') :
       group.length ? `${group.length}마리 · 최고 Lv.${level}` : '미배치';
     button.hidden = !colony && !group.length;
     if (button.hidden && selected === role) selected = 'DECOMPOSER';
+    const tile = population.querySelector('[data-kind=' + role + ']');
+    const count = document.createElement('b');
+    count.textContent = label + ' ' + (colony ? 'Lv.' + level : group.length);
+    const stateLine = document.createElement('small');
+    tile.dataset.empty = String(button.hidden);
+    stateLine.textContent = button.hidden ? '배치하기' : statuses[role];
+    tile.classList.toggle('needs-care', button.hidden ||
+      (role === 'PRODUCER' && chain.fruit < chain.appetite) ||
+      (role === 'GUARDIAN' && chain.grazed < chain.appetite) ||
+      (role === 'PREDATOR' && chain.hunted < chain.hunters) ||
+      (colony && (!chain.load || chain.load > chain.capacity)));
+    tile.replaceChildren(portrait(role, level), count, stateLine);
     button.dataset.activity = activity;
     button.setAttribute('aria-label', label + ' ' + summary);
     button.classList.toggle('dormant', colony && !nutrients);

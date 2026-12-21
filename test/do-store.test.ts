@@ -106,8 +106,18 @@ describe('Durable Object SQLite contract', () => {
     expect((await sync()).soil.nutrients).toBe(34);
     now += 13;
     const reopened = new DoTerrariumStore(storage(sql));
-    expect(reopened.syncSnapshot('alice', board, 100, now).soil).toEqual({ leaves: 0, organic: 0, nutrients: 60 });
+    expect(reopened.syncSnapshot('alice', board, 100, now).soil).toEqual({ leaves: 0, organic: 120, nutrients: 60 });
     expect((await sync()).soil.nutrients).toBe(60);
+  });
+
+  it('credits balance for the saved interval, not the newly submitted layout', () => {
+    const starter = createStarterBoard();
+    const partial = { ...starter, units: starter.units.filter(u => u.role !== 'GUARDIAN') };
+    db.syncSnapshot('alice', starter, 100, now);
+    now += 60;
+    expect(db.syncSnapshot('alice', partial, 100, now).offlineYield.biomassEarned).toBe(17);
+    now += 60;
+    expect(db.syncSnapshot('alice', starter, 100, now).offlineYield.biomassEarned).toBe(16);
   });
 
   it('persists colony growth across reopens and does not spend the same meal twice', () => {

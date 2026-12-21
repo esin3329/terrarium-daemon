@@ -13,7 +13,7 @@ import { clearStage, deploy, finishStage, markHit, pauseStage, score, strike } f
 import { formName, portrait, renderHabitat, renderSoil, selectedRole, showPanel, tierOf } from './habitat.js';
 
 const $ = id => document.getElementById(id);
-const names = { PRODUCER: '생산자', PREDATOR: '포식자', GUARDIAN: '수호자' };
+const names = { PRODUCER: '생산자', PREDATOR: '육식동물', GUARDIAN: '초식동물' };
 const roles = Object.keys(names);
 const seconds = () => Math.floor(Date.now() / 1000);
 const fmt = n => n.toLocaleString('ko-KR');
@@ -93,6 +93,7 @@ let cooldown = 0;
 let editTimer;
 let selected = GRID_COLS;
 let mode = 0;
+let placing;
 const MOVE = 4;
 let moving = null;
 let undoBoard;
@@ -182,7 +183,7 @@ function showSettlement(y) {
   const cap = y.elapsedSeconds === MAX_OFFLINE_SECONDS ? ' · 최대 정산 시간 적용' : '';
   $('elapsed').textContent = `지난 ${duration} 방치 정산${cap}`;
   $('income').textContent = `바이오매스 +${fmt(y.biomassEarned)} · 포자 +${fmt(y.sporesEarned)}`;
-  $('upkeep').textContent = `포식자 유지비로 바이오매스 ${fmt(y.biomassUpkeep)} 차감 후 잔액에 반영했어요. (최대 24시간)`;
+  $('upkeep').textContent = `육식동물 유지비로 바이오매스 ${fmt(y.biomassUpkeep)} 차감 후 잔액에 반영했어요. (최대 24시간)`;
   $('settlement').showModal();
 }
 
@@ -194,7 +195,7 @@ function hud() {
   const saved = snapshot?.board ?? { units: [] };
   const idle = estimateOfflineYield(snapshot, Date.now());
   const nutrients = renderSoil(snapshot, idle?.elapsedSeconds ?? 0);
-  const rates = calculateOfflineYield(board, 0, 120);
+  const rates = calculateOfflineYield(board, 0, 120, snapshot?.care?.level);
   const upkeep = board.units.reduce((sum, u) => sum + (u.role === 'PREDATOR' ? u.level : 0), 0)
     * PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN;
   $('bio').textContent = fmt(totals.biomass);
@@ -226,7 +227,9 @@ function hud() {
   $('undo').disabled = busy || !undoBoard;
   const next = previewCell == null ? null : plannedEdit(previewCell, mode);
   const estimate = next && budget(next.board);
-  const preview = mode === MOVE ? (moving ? '목적지를 선택하세요. 다른 생물을 고르면 자리를 바꿔요. 같은 칸은 취소합니다.' : '이동할 생물을 선택하세요. 이동에는 자원이 들지 않아요.')
+  const preview = placing && board.units.length === GRID_COLS * GRID_ROWS ? '배치가 가득 찼어요. 역할 변경을 선택해 기존 칸을 바꾸세요.'
+    : placing && !next ? names[placing] + ' 배치 · 빈칸을 누르거나 다른 도구를 골라 취소하세요.'
+    : mode === MOVE ? (moving ? '목적지를 선택하세요. 다른 생물을 고르면 자리를 바꿔요. 같은 칸은 취소합니다.' : '이동할 생물을 선택하세요. 이동에는 자원이 들지 않아요.')
     : !next ? '도구를 고른 뒤 편집할 칸을 누르세요.'
     : !next.board.units.length ? '최소 한 유닛을 남겨 주세요.'
     : '편집 후 · ' + estimate.cost + (estimate.shortage ? '\n부족 · ' + estimate.shortage : '');
@@ -252,7 +255,7 @@ function drawCell(cell, unit, front, active = false, combat = false) {
   const bar = node('progress', undefined, 'hp-bar');
   bar.max = bar.value = unit.hp;
   bar.setAttribute('aria-label', 'HP');
-  const label = unit.role === 'GUARDIAN' ? '방' : names[unit.role][0];
+  const label = names[unit.role][0];
   cell.append(creatureSprite(unit.role, unit.level, combat), node('small', `${label} Lv.${unit.level}`), bar);
 }
 
@@ -393,6 +396,7 @@ function change(next, sound = 'place') {
     return;
   }
   undoBoard = board;
+  placing = null;
   moving = null;
   advanceGuide(1);
   board = next;
@@ -408,9 +412,10 @@ function change(next, sound = 'place') {
 function plannedEdit(i, action) {
   if (action === MOVE) return;
   const old = unitAt(i);
+  if (placing && action === 0 && old) return;
   let level = old?.level ?? 1;
   let role = old?.role;
-  if (action === 0) role = roles[roles.indexOf(role) + 1];
+  if (action === 0) role = placing ?? roles[roles.indexOf(role) + 1];
   else if (!old) return;
   else if (action === 1) level = level % MAX_UNIT_LEVEL + 1;
   else if (action === 2) level = Math.max(1, level - 1);
@@ -428,7 +433,7 @@ function plannedEdit(i, action) {
 }
 
 function edit(i, action) {
-  if (busy) return;
+  if (busy || (placing && action !== 0)) return;
   selected = i;
   previewCell = null;
   if (action === MOVE) {
@@ -461,16 +466,28 @@ for (let i = 0; i < GRID_COLS * GRID_ROWS; i++) {
 Array.from($('tools').children).forEach((button, index) => {
   button.addEventListener('click', () => {
     $('tools').children[mode].setAttribute('aria-pressed', 'false');
+    placing = null;
     mode = index;
     moving = null;
     button.setAttribute('aria-pressed', 'true');
     renderBoard();
   });
 });
+$('population').addEventListener('click', event => {
+  const tile = event.target.closest('button[data-empty=true]');
+  if (!tile || !roles.includes(tile.dataset.kind)) return;
+  const role = tile.dataset.kind;
+  showPanel('editor');
+  $('tools').firstElementChild.click();
+  placing = role;
+  hud();
+});
 document.addEventListener('panelchange', () => {
+  placing = null;
   moving = null;
   previewCell = null;
   if (!$('editor').hidden) renderBoard();
+  else hud();
 });
 $('relocate').addEventListener('click', () => {
   const unit = careTarget();
@@ -802,10 +819,10 @@ function showReport(battle, outcome) {
   if (firstLoss) summary.append(node('div', firstLoss.fellAt + '턴 첫 탈락 · ' + label(firstLoss)));
   const timeout = outcome.attackerSurvivors && outcome.defenderSurvivors;
   const hasGuardian = [...teams[mine].values()].some(row => row.unit.role === 'GUARDIAN');
-  const tip = timeout && mine === 'ATTACKER' ? '시간 안에 처치하려면 후열에 포식자를 추가하거나 강화해 보세요.'
-    : !hasGuardian ? '공격을 먼저 받아 줄 수호자를 배치해 보세요.'
-    : firstLoss?.unit.role === 'GUARDIAN' ? '먼저 쓰러진 수호자를 강화해 후열을 더 오래 지켜 보세요.'
-    : '수호자가 쓰러진 뒤에는 앞열부터 공격받아요. 생산자를 뒤쪽으로 옮겨 보세요.';
+  const tip = timeout && mine === 'ATTACKER' ? '시간 안에 처치하려면 후열에 육식동물을 추가하거나 강화해 보세요.'
+    : !hasGuardian ? '공격을 먼저 받아 줄 초식동물을 배치해 보세요.'
+    : firstLoss?.unit.role === 'GUARDIAN' ? '먼저 쓰러진 초식동물을 강화해 후열을 더 오래 지켜 보세요.'
+    : '초식동물이 쓰러진 뒤에는 앞열부터 공격받아요. 생산자를 뒤쪽으로 옮겨 보세요.';
   summary.append(node('small', '배치 팁 · ' + tip));
   $('verdict').append(summary);
   $('report').querySelector('summary').textContent = '전투 분석 · ' + reason;
@@ -824,7 +841,7 @@ function showReport(battle, outcome) {
     }
     $('stats').append(table);
   }
-  $('stats').append(node('small', '실제로 감소한 HP 기준입니다. 반사 피해는 수호자가 준 피해에 포함됩니다.'));
+  $('stats').append(node('small', '실제로 감소한 HP 기준입니다. 반사 피해는 초식동물이 준 피해에 포함됩니다.'));
   $('report').hidden = false;
 }
 

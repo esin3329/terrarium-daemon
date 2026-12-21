@@ -4,7 +4,7 @@
  *   npx tsx scripts/export-golden.ts > golden.json
  */
 import fs from 'node:fs';
-import { getUnitStats, getUnitTotalCost, MAX_UNIT_LEVEL, MIN_UNIT_LEVEL } from '../src/shared/units.js';
+import { createStarterBoard, getUnitStats, getUnitTotalCost, MAX_UNIT_LEVEL, MIN_UNIT_LEVEL } from '../src/shared/units.js';
 import {
   ENGINE_VERSION,
   GRID_COLS,
@@ -54,7 +54,15 @@ for (let i = 0; i < 100; i++) {
   const board = randomBoard(gen, 'y');
   const last = Math.floor(gen() * 1_000_000);
   const now = last + Math.floor(gen() * 200_000) - 10_000;
-  yields.push({ board, lastSyncedAt: last, now, expected: calculateOfflineYield(board, last, now) });
+  yields.push({ board, lastSyncedAt: last, now, colonyLevel: 1, expected: calculateOfflineYield(board, last, now) });
+}
+
+// Force coverage of the balance threshold across compost capacity tiers.
+const dense = createStarterBoard();
+for (const unit of dense.units) unit.level = 7;
+for (const colonyLevel of [1, 4, 8]) {
+  yields.push({ board: dense, lastSyncedAt: 0, now: 600, colonyLevel,
+    expected: calculateOfflineYield(dense, 0, 600, colonyLevel) });
 }
 
 const powers = [];

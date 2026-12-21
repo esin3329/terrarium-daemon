@@ -74,13 +74,14 @@ export function computePowerRating(board: TerrariumBoard): number {
  * Server-authoritative idle production. Elapsed time comes only from server timestamps
  * (now - last_synced_at), clamped to [0, 24h], so a client clock skip changes nothing.
  */
-export function calculateOfflineYield(board: TerrariumBoard, lastSyncedAtSec: number, nowSec: number): OfflineYield {
+export function calculateOfflineYield(board: TerrariumBoard, lastSyncedAtSec: number, nowSec: number, colonyLevel = 1): OfflineYield {
   const elapsed = Math.max(0, Math.min(MAX_OFFLINE_SECONDS, nowSec - lastSyncedAtSec));
   const minutes = elapsed / 60;
   const producers = board.units.filter((u) => u.role === 'PRODUCER');
   const predators = board.units.filter((u) => u.role === 'PREDATOR');
 
-  const biomassPerMin = 4 + producers.reduce((sum, u) => sum + 3 * u.level, 0) + nutrientRate(board);
+  const biomassPerMin = 4 + producers.reduce((sum, u) => sum + 3 * u.level, 0) + nutrientRate(board)
+    + forestBalance(board, colonyLevel).bonus;
   const sporesPerMin = 1 + producers.reduce((sum, u) => sum + 0.5 * u.level, 0);
   const upkeepPerMin = predators.reduce((sum, u) => sum + PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN * u.level, 0);
 
@@ -94,20 +95,30 @@ export function calculateOfflineYield(board: TerrariumBoard, lastSyncedAtSec: nu
   };
 }
 
-/** Resident decomposers recycle one nutrient per pair of producer levels
- * and predator level. Each nutrient contributes one gross biomass/minute. */
+/** Rates per minute. GUARDIAN remains the saved and combat role of herbivores.
+ * Hunting measures available prey, never removing a player's units. */
+export function foodChain(board: TerrariumBoard) {
+  let fruit = 0, appetite = 0, hunters = 0;
+  for (const unit of board.units) {
+    if (unit.role === 'PRODUCER') fruit += unit.level;
+    if (unit.role === 'GUARDIAN') appetite += unit.level;
+    if (unit.role === 'PREDATOR') hunters += unit.level;
+  }
+  const grazed = Math.min(fruit, appetite);
+  const prey = Math.floor(grazed / 2);
+  const hunted = Math.min(prey, hunters);
+  // Carnivore remains are still funded by the existing biomass upkeep.
+  return { fruit, appetite, hunters, grazed, prey, hunted, leaves: fruit, organic: grazed + hunters };
+}
+
 export function nutrientRate(board: TerrariumBoard): number {
-  const { leaves, organic } = litterRates(board);
+  const { leaves, organic } = foodChain(board);
   return Math.min(5, Math.floor(leaves / 2), organic);
 }
 
 export function litterRates(board: TerrariumBoard) {
-  let leaves = 0, remains = 0;
-  for (const unit of board.units) {
-    if (unit.role === 'PRODUCER') leaves += unit.level;
-    if (unit.role === 'PREDATOR') remains += unit.level;
-  }
-  return { leaves, organic: remains };
+  const { leaves, organic } = foodChain(board);
+  return { leaves, organic };
 }
 
 // Store sixtieths rather than rounding on each sync. A saturated store
@@ -123,6 +134,26 @@ export const FEED_REWARDS = {
   DECOMPOSER: { biomass: 0, spores: 0 },
 } as const;
 export const compostLimit = (level: number) => level >= 8 ? 7 : level >= 4 ? 6 : 5;
+// The weakest link sets stability. Missing links never earn the bonus.
+export const STABLE_AT = 80;
+export function forestBalance(board: TerrariumBoard, colonyLevel = 1) {
+  const chain = foodChain(board);
+  const { fruit, appetite, prey, hunters, leaves, organic } = chain;
+  const capacity = compostLimit(colonyLevel);
+  const load = leaves >= 2 ? Math.min(leaves / 2, organic) : 0;
+  const fit = (a: number, b: number) => a && b ? Math.min(a, b) / Math.max(a, b) : 0;
+  const foodFit = fit(fruit, appetite);
+  const preyFit = fit(prey, hunters);
+  const soilFit = load ? Math.min(1, capacity / load) : 0;
+  const weakest = Math.min(foodFit, preyFit, soilFit);
+  const score = Math.floor(100 * weakest);
+  const limit = score === 100 ? 'none' : !fruit ? 'plants' : !appetite ? 'grazers'
+    : !prey ? 'prey' : !hunters ? 'hunters'
+    : weakest === soilFit ? 'soil' : weakest === foodFit ? (fruit < appetite ? 'plants' : 'grazers')
+    : prey < hunters ? 'prey' : 'hunters';
+  return { ...chain, capacity, load, score, limit, bonus: score >= STABLE_AT ? 1 : 0 };
+}
+
 export function advanceSoil(board: TerrariumBoard, soil: Soil, elapsedSeconds: number, colonyLevel = 1): Soil {
   const seconds = Math.max(0, Math.min(MAX_OFFLINE_SECONDS, Math.floor(elapsedSeconds)));
   const rate = litterRates(board);
@@ -155,12 +186,12 @@ export function idleClockOrigin(
 
 /** Old cached snapshots only have the uncorrected receipt time. */
 export function estimateOfflineYield(
-  snapshot: { board: TerrariumBoard; receivedAtMs?: number; idleOriginMs?: number } | null,
+  snapshot: { board: TerrariumBoard; care?: { level: number }; receivedAtMs?: number; idleOriginMs?: number } | null,
   nowMs: number,
 ): OfflineYield | null {
   const start = snapshot?.idleOriginMs ?? snapshot?.receivedAtMs;
   if (!snapshot || typeof start !== 'number' || !Number.isSafeInteger(start)) return null;
-  return calculateOfflineYield(snapshot.board, 0, Math.floor((nowMs - start) / 1000));
+  return calculateOfflineYield(snapshot.board, 0, Math.floor((nowMs - start) / 1000), snapshot.care?.level);
 }
 
 /** mulberry32 — tiny, fast, identical across JS engines. */
