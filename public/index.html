@@ -66,6 +66,16 @@
   </header>
   <div class="layout">
     <section id="observe" aria-label="이끼 숲 생태계">
+    <div id="editor" hidden>
+      <div class="line heading"><h2><svg><use href="#leaf"/></svg>전투 배치</h2><div class="line editor-actions"><button id="pixel-art" type="button" aria-pressed="true">픽셀 아트</button><button id="reset">초기 배치</button><button id="finish-edit">관찰로</button></div></div>
+      <div id="tools" class="line">
+        <button aria-pressed="true"><svg><use href="#refresh"/></svg>역할 순환</button>
+        <button aria-pressed="false">레벨 +1</button><button aria-pressed="false">레벨 -1</button><button aria-pressed="false">지우기</button>
+        <button aria-pressed="false">이동</button>
+      </div>
+      <div class="line hint"><span>전열 · 방어 +10%</span><button id="undo" disabled>한 단계 되돌리기</button></div>
+      <div id="preview" role="status"></div>
+      </div>
       <div id="habitat">
         <div class="weather" aria-hidden="true">
           <i class="cascade"></i><i class="ripples"></i><i class="sunbeam"></i>
@@ -76,8 +86,23 @@
         <button class="resident" data-role="GUARDIAN"></button>
         <button class="resident" data-role="PREDATOR"></button>
         <button class="resident" data-role="DECOMPOSER"></button>
+      <div class="board-stage" hidden>
+        <div id="board" class="grid"></div>
+        <div class="spores" aria-hidden="true">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
+        </div>
+      </div>
         <div id="field-note" aria-live="polite"></div>
       </div>
+      <div id="placement-info" hidden>
+      <div class="line legend"><span class="PRODUCER">생 · 생산자</span><span class="PREDATOR">포 · 포식자</span><span class="GUARDIAN">방 · 수호자</span></div>
+      <div class="inspect line"><div id="unit"></div><div><b id="cost"></b><small id="afford"></small></div></div>
+    </div>
       <details id="care">
         <summary>생물 돌보기 · <span id="care-name"></span></summary>
         <div class="care-body">
@@ -87,6 +112,7 @@
             <div class="line">
               <button id="feed">먹이 주기</button>
               <button id="grow">강화</button>
+              <button id="relocate">위치 이동</button>
             </div>
             <div id="care-hint"></div>
             <strong id="care-result" role="status"></strong>
@@ -100,28 +126,6 @@
       <div id="species"></div>
       <p>생산자 레벨 합 2와 포식자 레벨 합 1이 한 쌍을 이룰 때마다 뿌리에 바이오매스를 분당 1씩 더 공급해요. 최대 5쌍까지 적용됩니다.</p>
       <small>관찰 화면에서 생물을 선택해 돌보세요. 레벨 4와 8에 진화합니다. 분해자는 전투 칸을 차지하지 않고 먹이를 먹으면 성장해요. 진화할 때마다 분당 최대 분해량이 5 → 6 → 7로 늘어납니다.</small>
-    </section>
-    <section id="editor" class="editor" hidden>
-      <div class="line heading"><h2><svg><use href="#leaf"/></svg>내 테라리움</h2><div class="line editor-actions"><button id="pixel-art" type="button" aria-pressed="true">픽셀 아트</button><button id="reset">초기 배치</button></div></div>
-      <div id="tools" class="line">
-        <button aria-pressed="true"><svg><use href="#refresh"/></svg>역할 순환</button>
-        <button aria-pressed="false">레벨 +1</button><button aria-pressed="false">레벨 -1</button><button aria-pressed="false">지우기</button>
-      </div>
-      <div class="line hint"><span>전열 · 방어 +10%</span><button id="undo" disabled>한 단계 되돌리기</button></div>
-      <div id="preview" role="status"></div>
-      <div class="board-stage">
-        <div id="board" class="grid"></div>
-        <div class="spores" aria-hidden="true">
-          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
-          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
-          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
-          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
-          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
-          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
-        </div>
-      </div>
-      <div class="line legend"><span class="PRODUCER">생 · 생산자</span><span class="PREDATOR">포 · 포식자</span><span class="GUARDIAN">방 · 수호자</span></div>
-      <div class="inspect line"><div id="unit"></div><div><b id="cost"></b><small id="afford"></small></div></div>
     </section>
     <section id="arena" hidden>
       <div class="line heading"><h2><svg><use href="#play"/></svg>전투 리플레이</h2><small id="parity"></small></div>

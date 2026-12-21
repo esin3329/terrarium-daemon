@@ -3,7 +3,7 @@ import {
   FEED_REWARDS, FOOD_COST, PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN, resolveAsyncBattle, validateBoard,
 } from './shared/battle.js';
 import {
-  createStarterBoard, createUnit, getBoardCost, getUnitTotalCost, hydrateBoard, MAX_UNIT_LEVEL, STARTER_BUDGET,
+  createStarterBoard, createUnit, getBoardCost, getUnitTotalCost, hydrateBoard, MAX_UNIT_LEVEL, moveUnit, STARTER_BUDGET,
 } from './shared/units.js';
 import { isMuted, toggleMuted, playSfx } from './sfx.js';
 import { battleReport } from './shared/report.js';
@@ -91,6 +91,8 @@ let cooldown = 0;
 let editTimer;
 let selected = GRID_COLS;
 let mode = 0;
+const MOVE = 4;
+let moving = null;
 let undoBoard;
 let previewCell;
 let inbox;
@@ -222,7 +224,8 @@ function hud() {
   $('undo').disabled = busy || !undoBoard;
   const next = previewCell == null ? null : plannedEdit(previewCell, mode);
   const estimate = next && budget(next.board);
-  const preview = !next ? '칸에 마우스를 올리면 비용이 표시됩니다. 우클릭은 레벨 순환입니다.'
+  const preview = mode === MOVE ? (moving ? '목적지를 선택하세요. 다른 생물을 고르면 자리를 바꿔요. 같은 칸은 취소합니다.' : '이동할 생물을 선택하세요. 이동에는 자원이 들지 않아요.')
+    : !next ? '칸에 마우스를 올리면 비용이 표시됩니다. 우클릭은 레벨 순환입니다.'
     : !next.board.units.length ? '최소 한 유닛을 남겨 주세요.'
     : '편집 후 비용 차이 · ' + estimate.cost + (estimate.shortage ? ' / ' + estimate.shortage + ' 부족' : '');
   if ($('preview').textContent !== preview) $('preview').textContent = preview;
@@ -261,6 +264,7 @@ function renderBoard() {
     cell.title = `${i % GRID_COLS + 1}열 ${Math.floor(i / GRID_COLS) + 1}행 · ${label}`;
     cell.setAttribute('aria-label', cell.title);
     drawCell(cell, u, i % GRID_COLS === 0, i === selected);
+    cell.classList.toggle('moving', !!moving && u?.id === moving);
   }
   const u = unitAt(selected);
   $('unit').replaceChildren();
@@ -306,6 +310,8 @@ function updateCare(budget, current, nutrients) {
   $('feed').disabled = busy || !navigator.onLine || !snapshot?.care || !!current.shortage ||
     nutrients < FOOD_COST || (colony ? mature : !unit);
   $('grow').hidden = colony;
+  $('relocate').hidden = colony;
+  $('relocate').disabled = busy || !unit;
   const hints = [colony ? (mature ? '최고 레벨' : '먹이 효과 · 분해자 레벨 +1') :
     `먹이 효과 · 바이오매스 +${reward.biomass} / 포자 +${reward.spores}`];
   if (unit) {
@@ -378,6 +384,7 @@ function change(next, sound = 'place') {
     return;
   }
   undoBoard = board;
+  moving = null;
   advanceGuide(1);
   board = next;
   boardRevision++;
@@ -390,6 +397,7 @@ function change(next, sound = 'place') {
 }
 
 function plannedEdit(i, action) {
+  if (action === MOVE) return;
   const old = unitAt(i);
   let level = old?.level ?? 1;
   let role = old?.role;
@@ -399,7 +407,13 @@ function plannedEdit(i, action) {
   else if (action === 2) level = Math.max(1, level - 1);
   else role = undefined;
   const units = board.units.filter(u => u !== old);
-  if (role) units.push(createUnit(role, level, i % GRID_COLS, Math.floor(i / GRID_COLS)));
+  if (role) {
+    const unit = createUnit(role, level, i % GRID_COLS, Math.floor(i / GRID_COLS), old?.id);
+    // A moved resident can still own the original coordinate-based ID.
+    const base = unit.id;
+    for (let n = 1; units.some(u => u.id === unit.id); n++) unit.id = base + '-' + n;
+    units.push(unit);
+  }
   if (old && old.role === role && old.level === level) return;
   return { board: { ...board, units }, sound: action === 1 && level > old.level ? 'upgrade' : 'place' };
 }
@@ -408,6 +422,15 @@ function edit(i, action) {
   if (busy) return;
   selected = i;
   previewCell = null;
+  if (action === MOVE) {
+    if (moving == null) moving = unitAt(i)?.id ?? null;
+    else {
+      const next = moveUnit(board, moving, i % GRID_COLS, Math.floor(i / GRID_COLS));
+      moving = null;
+      if (next !== board) return change(next);
+    }
+    return renderBoard();
+  }
   const next = plannedEdit(i, action);
   if (!next) return renderBoard();
   change(next.board, next.sound);
@@ -430,9 +453,27 @@ Array.from($('tools').children).forEach((button, index) => {
   button.addEventListener('click', () => {
     $('tools').children[mode].setAttribute('aria-pressed', 'false');
     mode = index;
+    moving = null;
     button.setAttribute('aria-pressed', 'true');
+    renderBoard();
   });
 });
+$('editor').addEventListener('modechange', () => {
+  moving = null;
+  previewCell = null;
+  if (!$('editor').hidden) renderBoard();
+});
+$('relocate').addEventListener('click', () => {
+  const unit = careTarget();
+  if (!unit || busy) return;
+  showPanel('editor');
+  $('tools').children[MOVE].click();
+  selected = unit.y * GRID_COLS + unit.x;
+  moving = unit.id;
+  renderBoard();
+  $('board').children[selected].focus();
+});
+$('finish-edit').addEventListener('click', () => showPanel('observe'));
 $('reset').addEventListener('click', () => change(createStarterBoard()));
 $('undo').addEventListener('click', () => {
   if (!undoBoard || busy) return;

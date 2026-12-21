@@ -45,6 +45,17 @@ export function createUnit(role: CreatureRole, level: number, x: number, y: numb
   return { id, role, level, x, y, ...getUnitStats(role, level) };
 }
 
+/** Move or swap without changing identity, level or combat tie-break order. */
+export function moveUnit(board: TerrariumBoard, id: string, x: number, y: number): TerrariumBoard {
+  const from = board.units.find(u => u.id === id);
+  if (!from || (from.x === x && from.y === y)) return board;
+  return { ...board, units: board.units.map(u => {
+    if (u === from) return { ...u, x, y };
+    if (u.x === x && u.y === y) return { ...u, x: from.x, y: from.y };
+    return u;
+  }) };
+}
+
 export function createStarterBoard(): TerrariumBoard {
   return {
     biomeId: 'moss-cave',

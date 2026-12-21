@@ -1,4 +1,4 @@
-const CACHE = 'terrarium-daemon-v19';
+const CACHE = 'terrarium-daemon-v20';
 const SHELL = [
   ...['producer', 'predator', 'guardian', 'decomposer'].flatMap(role =>
     [2, 3].map(tier => './assets/creatures/' + role + '-' + tier + '.webp')),
