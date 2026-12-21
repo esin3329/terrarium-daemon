@@ -675,3 +675,23 @@ nav button[aria-pressed=true] { background: #123c31; border-color: #97efb0; box-
   #habitat:not(.still):has(.resident:is(:hover,:focus-visible)) .resident::after,
   #habitat:not(.still):has(.resident:is(:hover,:focus-visible)) :is(.resident,.litter,.sap,.prey) { animation-play-state: paused }
 }
+
+#growth-track { display: flex; align-items: center; gap: 14px; padding: 10px 8px 2px; color: #ceefbb; font-size: 13px }
+#habitat.editing ~ #growth-track { display: none }
+#forest-meter { flex: 1; min-width: 0; width: 0; height: 8px; accent-color: #99de73 }
+#upgrade-cost { color: #ffda92; font-size: 13px }
+#shortfall { color: #ffad90; font-size: 13px; font-weight: bold }
+#care-hint { margin-top: 5px }
+#preview { white-space: pre-line; line-height: 1.5; word-break: keep-all; margin-bottom: 6px }
+.compact #preview.warning { display: block }
+@media (max-width: 680px) {
+  #care[open] summary::after { content: '접기'; float: right; color: #a7ccba; font-size: 12px }
+  #forms { order: 2 }
+  #forms img { height: 38px }
+  .care-body .line { display: grid; grid-template-columns: 2fr 1fr 1.3fr; gap: 5px }
+  .care-body button, #editor #tools button { min-height: 42px; padding: 5px 2px; font-size: 12px }
+  .care-body #feed:only-child, .care-body .line:has(#grow[hidden]) #feed { grid-column: 1/-1 }
+  #editor #tools { margin: 8px 0 }
+  #editor #preview { font-size: 12px }
+  #growth-track { font-size: 12px }
+}

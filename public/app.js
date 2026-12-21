@@ -227,9 +227,9 @@ function hud() {
   const next = previewCell == null ? null : plannedEdit(previewCell, mode);
   const estimate = next && budget(next.board);
   const preview = mode === MOVE ? (moving ? '목적지를 선택하세요. 다른 생물을 고르면 자리를 바꿔요. 같은 칸은 취소합니다.' : '이동할 생물을 선택하세요. 이동에는 자원이 들지 않아요.')
-    : !next ? '칸에 마우스를 올리면 비용이 표시됩니다. 우클릭은 레벨 순환입니다.'
+    : !next ? '도구를 고른 뒤 편집할 칸을 누르세요.'
     : !next.board.units.length ? '최소 한 유닛을 남겨 주세요.'
-    : '편집 후 비용 차이 · ' + estimate.cost + (estimate.shortage ? ' / ' + estimate.shortage + ' 부족' : '');
+    : '편집 후 · ' + estimate.cost + (estimate.shortage ? '\n부족 · ' + estimate.shortage : '');
   if ($('preview').textContent !== preview) $('preview').textContent = preview;
   $('preview').classList.toggle('warning', !!estimate?.shortage);
   const left = Math.max(0, cooldown - seconds());
@@ -317,6 +317,8 @@ function updateCare(budget, current, nutrients) {
   $('relocate').disabled = busy || !unit;
   const hints = [colony ? (mature ? '최고 레벨' : '먹이 효과 · 분해자 레벨 +1') :
     `먹이 효과 · 바이오매스 +${reward.biomass} / 포자 +${reward.spores}`];
+  let cost = '';
+  let missing = '';
   if (unit) {
     const next = !mature && plannedEdit(unit.y * GRID_COLS + unit.x, 1);
     const shortage = next && budget(next.board).shortage;
@@ -325,13 +327,15 @@ function updateCare(budget, current, nutrients) {
     if (next) {
       const from = getUnitTotalCost(role, level);
       const to = getUnitTotalCost(role, level + 1);
-      hints.push(`강화 비용 · 바이오매스 ${to.biomass - from.biomass} / 포자 ${to.spores - from.spores}`);
-      if (shortage) hints.push(shortage + ' 부족');
+      cost = `강화 비용 · 바이오매스 ${to.biomass - from.biomass} / 포자 ${to.spores - from.spores}`;
+      missing = shortage;
     }
   }
+  $('upgrade-cost').textContent = cost;
+  $('shortfall').textContent = missing ? '강화에 부족한 자원 · ' + missing : '';
   if (!navigator.onLine) hints.push('온라인에서 돌볼 수 있어요.');
   else if (current.shortage) hints.push('먼저 배치 비용을 확인해 주세요.');
-  else if (nutrients < FOOD_COST) hints.push('양분이 부족해요.');
+  else if (nutrients < FOOD_COST) hints.push('양분 ' + (FOOD_COST - nutrients) + ' 부족');
   $('care-hint').textContent = hints.join(' · ');
 }
 
@@ -350,6 +354,7 @@ $('grow').addEventListener('click', () => {
   if (!unit || unit.level >= MAX_UNIT_LEVEL) return;
   const next = plannedEdit(unit.y * GRID_COLS + unit.x, 1);
   change(next.board, next.sound);
+  celebrateGrowth(unit.role);
   chooseResident(unitAt(unit.y * GRID_COLS + unit.x).id);
   hud();
   $('care-result').textContent = formName(unit.role, unit.level + 1) + ' Lv.' + (unit.level + 1) + ' · 저장 대기';
@@ -365,6 +370,7 @@ $('feed').addEventListener('click', () => {
       throw error;
     }
     playSfx('upgrade');
+    if (role === 'DECOMPOSER') celebrateGrowth(role);
     if (role === selectedRole()) {
       $('care-result').textContent = '먹이 주기 완료 · 양분 −' + FOOD_COST;
     }
@@ -928,11 +934,30 @@ $('compact').addEventListener('click', () => {
 const skyLabels = { clear: '맑음', rain: '비', mist: '안개' };
 const lightLabels = { day: '낮', dusk: '노을', night: '밤' };
 const growthLabels = { young: '새싹 숲', bloom: '꽃피는 숲', ancient: '고대 숲' };
+function celebrateGrowth(role) {
+  const habitat = $('habitat');
+  if (habitat.classList.contains('still') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const target = role ? habitat.querySelector('[data-role=' + role + ']') : habitat;
+  target.animate([
+    { filter: 'brightness(1)' },
+    { filter: 'brightness(1.45) drop-shadow(0 0 12px #ffe483)', scale: role ? 1.16 : 1, offset: .35 },
+    { filter: 'brightness(1)' },
+  ], { duration: role ? 700 : 1400 });
+}
+
 function updateForest() {
   const levels = board.units.reduce((sum, u) => sum + u.level, snapshot?.care?.level ?? 1);
   const climate = forestClimate(new Date(), levels, $('light').value, $('sky').value);
+  const previous = $('habitat').dataset.growth;
   Object.assign($('habitat').dataset, climate);
+  if (previous && previous !== climate.growth &&
+      (previous === 'young' || climate.growth === 'ancient')) celebrateGrowth();
   const stage = growthLabels[climate.growth];
+  const target = levels < 12 ? 12 : 20;
+  $('forest-meter').max = target;
+  $('forest-meter').value = Math.min(levels, target);
+  $('next-forest').textContent = levels >= 20 ? '고대 숲 · 최종 단계' :
+    (target === 12 ? '꽃피는 숲' : '고대 숲') + '까지 · 레벨 합 ' + levels + '/' + target;
   $('climate').textContent = [stage, lightLabels[climate.light], skyLabels[climate.sky]].join(' · ');
   $('forest-growth').textContent = `${stage} · 분해자 포함 레벨 합 ${levels} · 12부터 꽃이 피고 20부터 고대 숲의 빛가루가 흩날려요.`;
 }
