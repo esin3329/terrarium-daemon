@@ -1,5 +1,7 @@
-const CACHE = 'terrarium-daemon-v19';
+const CACHE = 'terrarium-daemon-v22';
 const SHELL = [
+  './battle-stage.js', './assets/bg/sun-gate.webp',
+  './climate.js', './assets/bg/moonlit.webp',
   ...['producer', 'predator', 'guardian', 'decomposer'].flatMap(role =>
     [2, 3].map(tier => './assets/creatures/' + role + '-' + tier + '.webp')),
   './habitat.js', './assets/bg/habitat.webp',

@@ -17,6 +17,7 @@ import type { TerrariumBoard } from '../src/shared/types.js';
 import {
   STARTER_BUDGET,
   createStarterBoard,
+  moveUnit,
   createUnit,
   getBoardCost,
   getUnitStats,
@@ -69,6 +70,19 @@ describe('unit rules', () => {
     expect(cost.biomass).toBeLessThanOrEqual(STARTER_BUDGET.biomass);
     expect(cost.spores).toBeLessThanOrEqual(STARTER_BUDGET.spores);
   });
+});
+
+it('moves and swaps residents while preserving order, identity and total cost', () => {
+  const board = createStarterBoard();
+  const first = board.units[0];
+  const moved = moveUnit(board, first.id, 5, 0);
+  const swapped = moveUnit(moved, first.id, 1, 1);
+  expect(first).toMatchObject({ x: 0, y: 1 });
+  expect(moved.units[0]).toMatchObject({ x: 5, y: 0 });
+  expect(swapped.units[2]).toMatchObject({ x: 5, y: 0 });
+  expect(swapped.units.map(u => u.id)).toEqual(board.units.map(u => u.id));
+  expect(getBoardCost(swapped)).toEqual(getBoardCost(board));
+  expect(validateBoard(swapped)).toEqual([]);
 });
 
 describe('offline income preview', () => {

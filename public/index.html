@@ -61,12 +61,37 @@
       <button id="install"><svg><use href="#download"/></svg>앱 설치</button></div>
         <button id="sync"><svg><use href="#refresh"/></svg>동기화</button>
         <button id="motion" aria-pressed="true">생태계 움직임</button>
+        <div class="climate-controls">
+          <label>빛 <select id="light">
+            <option value="auto">기기 시각</option><option value="day">낮</option>
+            <option value="dusk">노을</option><option value="night">밤</option>
+          </select></label>
+          <label>날씨 <select id="sky">
+            <option value="auto">자동</option><option value="clear">맑음</option>
+            <option value="rain">비</option><option value="mist">안개</option>
+          </select></label>
+        </div>
+        <small>자동 날씨는 15분마다 바뀌며 생산량과 전투에는 영향을 주지 않아요.</small>
       </section>
     </details>
   </header>
   <div class="layout">
     <section id="observe" aria-label="이끼 숲 생태계">
+    <div id="editor" hidden>
+      <div class="line heading"><h2><svg><use href="#leaf"/></svg>전투 배치</h2><div class="line editor-actions"><button id="pixel-art" type="button" aria-pressed="true">픽셀 아트</button><button id="reset">초기 배치</button><button id="finish-edit">관찰로</button></div></div>
+      <div id="tools" class="line">
+        <button aria-pressed="true"><svg><use href="#refresh"/></svg>역할 순환</button>
+        <button aria-pressed="false">레벨 +1</button><button aria-pressed="false">레벨 -1</button><button aria-pressed="false">지우기</button>
+        <button aria-pressed="false">이동</button>
+      </div>
+      <div class="line hint"><span>전열 · 방어 +10%</span><button id="undo" disabled>한 단계 되돌리기</button></div>
+      <div id="preview" role="status"></div>
+      </div>
       <div id="habitat">
+        <div class="moonlight" aria-hidden="true"></div>
+        <div class="atmosphere" aria-hidden="true"></div>
+        <div class="wildflowers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <div id="climate"></div>
         <div class="weather" aria-hidden="true">
           <i class="cascade"></i><i class="ripples"></i><i class="sunbeam"></i>
           <i class="fireflies"></i><i class="fireflies"></i><i class="fireflies"></i>
@@ -76,40 +101,7 @@
         <button class="resident" data-role="GUARDIAN"></button>
         <button class="resident" data-role="PREDATOR"></button>
         <button class="resident" data-role="DECOMPOSER"></button>
-        <div id="field-note" aria-live="polite"></div>
-      </div>
-      <details id="care">
-        <summary>생물 돌보기 · <span id="care-name"></span></summary>
-        <div class="care-body">
-          <div id="forms"></div>
-          <div>
-            <select id="individual" aria-label="돌볼 개체 선택"></select>
-            <div class="line">
-              <button id="feed">먹이 주기</button>
-              <button id="grow">강화</button>
-            </div>
-            <div id="care-hint"></div>
-            <strong id="care-result" role="status"></strong>
-          </div>
-        </div>
-      </details>
-    </section>
-    <section id="codex" hidden>
-      <h2>이끼 숲 도감</h2>
-      <p>생산자의 낙엽과 포식자의 잔해가 땅으로 돌아오면 분해자가 양분을 만들어요.</p>
-      <div id="species"></div>
-      <p>생산자 레벨 합 2와 포식자 레벨 합 1이 한 쌍을 이룰 때마다 뿌리에 바이오매스를 분당 1씩 더 공급해요. 최대 5쌍까지 적용됩니다.</p>
-      <small>관찰 화면에서 생물을 선택해 돌보세요. 레벨 4와 8에 진화합니다. 분해자는 전투 칸을 차지하지 않고 먹이를 먹으면 성장해요. 진화할 때마다 분당 최대 분해량이 5 → 6 → 7로 늘어납니다.</small>
-    </section>
-    <section id="editor" class="editor" hidden>
-      <div class="line heading"><h2><svg><use href="#leaf"/></svg>내 테라리움</h2><div class="line editor-actions"><button id="pixel-art" type="button" aria-pressed="true">픽셀 아트</button><button id="reset">초기 배치</button></div></div>
-      <div id="tools" class="line">
-        <button aria-pressed="true"><svg><use href="#refresh"/></svg>역할 순환</button>
-        <button aria-pressed="false">레벨 +1</button><button aria-pressed="false">레벨 -1</button><button aria-pressed="false">지우기</button>
-      </div>
-      <div class="line hint"><span>전열 · 방어 +10%</span><button id="undo" disabled>한 단계 되돌리기</button></div>
-      <div id="preview" role="status"></div>
-      <div class="board-stage">
+      <div class="board-stage" hidden>
         <div id="board" class="grid"></div>
         <div class="spores" aria-hidden="true">
           <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
@@ -120,22 +112,65 @@
           <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
         </div>
       </div>
+        <div id="field-note" aria-live="polite"></div>
+      </div>
+      <div id="placement-info" hidden>
       <div class="line legend"><span class="PRODUCER">생 · 생산자</span><span class="PREDATOR">포 · 포식자</span><span class="GUARDIAN">방 · 수호자</span></div>
       <div class="inspect line"><div id="unit"></div><div><b id="cost"></b><small id="afford"></small></div></div>
+    </div>
+      <details id="care">
+        <summary>생물 돌보기 · <span id="care-name"></span></summary>
+        <div class="care-body">
+          <div id="forms"></div>
+          <div>
+            <select id="individual" aria-label="돌볼 개체 선택"></select>
+            <div class="line">
+              <button id="feed">먹이 주기</button>
+              <button id="grow">강화</button>
+              <button id="relocate">위치 이동</button>
+            </div>
+            <div id="care-hint"></div>
+            <strong id="care-result" role="status"></strong>
+          </div>
+        </div>
+      </details>
+    </section>
+    <section id="codex" hidden>
+      <h2>이끼 숲 도감</h2>
+      <p id="forest-growth"></p>
+      <p>생산자의 낙엽과 포식자의 잔해가 땅으로 돌아오면 분해자가 양분을 만들어요.</p>
+      <div id="species"></div>
+      <p>생산자 레벨 합 2와 포식자 레벨 합 1이 한 쌍을 이룰 때마다 뿌리에 바이오매스를 분당 1씩 더 공급해요. 최대 5쌍까지 적용됩니다.</p>
+      <small>관찰 화면에서 생물을 선택해 돌보세요. 레벨 4와 8에 진화합니다. 분해자는 전투 칸을 차지하지 않고 먹이를 먹으면 성장해요. 진화할 때마다 분당 최대 분해량이 5 → 6 → 7로 늘어납니다.</small>
     </section>
     <section id="arena" hidden>
       <div class="line heading"><h2><svg><use href="#play"/></svg>전투 리플레이</h2><small id="parity"></small></div>
-      <div class="fight">
-        <div>공격 진영<div id="attack" class="grid"></div></div><em>VS</em>
-        <div>방어 진영<div id="defend" class="grid"></div></div>
+      <div id="battlefield" aria-label="태양문 전장">
+        <div class="scoreboard">
+          <div><b id="left-side">공격</b><span id="left-count"></span><progress id="left-life" aria-label="공격 진영 체력" value="0"></progress></div>
+          <strong id="turn">대기</strong>
+          <div><b id="right-side">방어</b><span id="right-count"></span><progress id="right-life" aria-label="방어 진영 체력" value="0"></progress></div>
+        </div>
+        <div class="squad" id="left-squad"></div>
+        <div class="squad" id="right-squad"></div>
+        <div id="battle-idle">태양문 전장<small>침공을 시작하거나 우편함에서 전투를 선택하세요.</small></div>
+        <div id="battle-call"></div>
       </div>
       <progress class="replay-bar" id="timeline" aria-label="리플레이 진행률" value="0" max="1"></progress>
       <div class="line controls">
         <select id="speed" aria-label="재생 속도"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+        <button id="pause" disabled>일시정지</button>
         <button id="again" disabled>다시 보기</button><button id="skip" disabled>건너뛰기</button>
       </div>
       <div id="log" tabindex="0" aria-label="전투 기록">침공하거나 우편함에서 전투를 선택하세요.</div>
       <div id="verdict" role="status" hidden></div>
+      <details id="formation">
+        <summary>전투 배치 보기</summary>
+        <div class="fight">
+          <div>공격 진영<div id="attack" class="grid"></div></div><em>VS</em>
+          <div>방어 진영<div id="defend" class="grid"></div></div>
+        </div>
+      </details>
       <details id="report" hidden>
         <summary>전투 분석</summary>
         <div id="stats"></div>
