@@ -1,4 +1,4 @@
-const CACHE = 'terrarium-daemon-v28';
+const CACHE = 'terrarium-daemon-v29';
 const SHELL = [
   './battle-stage.js', './assets/bg/sun-gate.webp',
   './climate.js', './assets/bg/moonlit.webp',
@@ -15,7 +15,6 @@ const SHELL = [
   './', './index.html', './style.css', './app.js', './pixel-creatures.js', './manifest.webmanifest', './favicon.svg',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png', './shared/battle.js', './shared/units.js',
-  './assets/bg/bg_moss_cave.jpg', './assets/bg/bg_battle_arena.jpg',
   './assets/creatures/producer_t1.png',
   './assets/creatures/producer_t2.png',
   './assets/creatures/producer_t3.png',

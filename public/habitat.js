@@ -4,6 +4,7 @@ const byId = id => document.getElementById(id);
 const panels = document.querySelectorAll('.layout > section');
 const tabs = document.querySelectorAll('nav [data-panel]');
 const residents = document.querySelectorAll('.resident');
+const population = byId('population');
 const settings = document.querySelector('.settings');
 
 export function showPanel(id) {
@@ -105,7 +106,6 @@ export function renderSoil(snapshot, elapsed) {
   return quantity(soil.nutrients);
 }
 
-const population = byId('population');
 population.addEventListener('click', event => {
   const tile = event.target.closest('button');
   if (!tile) return;
@@ -183,7 +183,7 @@ export function renderHabitat(board, colonyLevel = 1) {
     button.setAttribute('aria-label', label + ' ' + summary);
     button.classList.toggle('dormant', colony && !nutrients);
     button.replaceChildren(portrait(role, level));
-    if ((colony && nutrients >= 2) || group.length >= 2) button.append(portrait(role, group[1]?.level));
+    if ((colony && nutrients >= 2) || group.length >= 2) button.append(portrait(role, colony ? colonyLevel : group[1]?.level));
 
     const entry = document.createElement('article');
     const title = document.createElement('h3');

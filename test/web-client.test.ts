@@ -26,7 +26,6 @@ const effects = {
   '/assets/fx/fx_reflect.png': 256,
   '/assets/fx/fx_spore.png': 128,
 };
-const backgrounds = ['/assets/bg/bg_moss_cave.jpg', '/assets/bg/bg_battle_arena.jpg'];
 const sounds = ['place', 'upgrade', 'attack', 'reflect', 'win', 'loss', 'claim']
   .map(name => '/assets/sfx/' + name + '.wav');
 
@@ -126,12 +125,6 @@ describe('installable web client', () => {
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([256, 256]);
   });
 
-  it.each(backgrounds)('ships a 1280x720 JPEG at %s', path => {
-    const jpeg = readFileSync('public' + path);
-    expect(jpeg.subarray(0, 3).toString('hex')).toBe('ffd8ff');
-    expect(jpegDimensions(jpeg)).toEqual([1280, 720]);
-  });
-
   it.each(sounds)('ships a WAV at %s', path => {
     const wav = readFileSync('public' + path);
     expect(wav.length).toBeGreaterThan(1024);
@@ -151,7 +144,7 @@ describe('installable web client', () => {
       },
     });
     await new Promise<void>(resolve => install({ waitUntil: resolve }));
-    const paths = [...creatures, ...Object.keys(effects), ...backgrounds, ...sounds, '/sfx.js', '/pixel-creatures.js'].map(path => '.' + path);
+    const paths = [...creatures, ...Object.keys(effects), ...sounds, '/sfx.js', '/pixel-creatures.js'].map(path => '.' + path);
     paths.push('./habitat.js', './assets/bg/habitat.webp', './climate.js', './assets/bg/moonlit.webp');
     paths.push('./battle-stage.js', './assets/bg/sun-gate.webp');
     for (const name of ['producer', 'guardian', 'predator', 'decomposer']) {
@@ -170,9 +163,9 @@ describe('installable web client', () => {
     expect(html).not.toMatch(/<style\b|\s(?:on[\w-]+|style)\s*=/i);
     expect(html.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi))
       .toEqual(['<script type="module" src="app.js"></script>']);
-    expect(asset('app.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
-    expect(asset('pixel-creatures.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
-    expect(asset('sfx.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
+    for (const script of ['app.js', 'pixel-creatures.js', 'sfx.js', 'habitat.js', 'battle-stage.js', 'climate.js']) {
+      expect(asset(script), script).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
+    }
   });
 
   it('bypasses API, health, cross-origin and non-GET requests before respondWith', () => {
@@ -250,11 +243,9 @@ describe('web static hosting', () => {
         expect(response.status, path).toBe(200);
         expect(response.headers.get('content-type')?.split(';')[0]).toBe('image/png');
       }
-      for (const path of [...backgrounds, '/og-image.jpg']) {
-        const response = await app.request(path);
-        expect(response.status, path).toBe(200);
-        expect(response.headers.get('content-type')?.split(';')[0]).toBe('image/jpeg');
-      }
+      const ogImage = await app.request('/og-image.jpg');
+      expect(ogImage.status).toBe(200);
+      expect(ogImage.headers.get('content-type')?.split(';')[0]).toBe('image/jpeg');
       // Encoded separators survive URL normalization and reach the server's path guard.
       for (const path of ['/../package.json', '/..%2Fpackage.json', '/shared/..%2Fserver/app.js']) {
         expect([403, 404]).toContain((await app.request(path)).status);
