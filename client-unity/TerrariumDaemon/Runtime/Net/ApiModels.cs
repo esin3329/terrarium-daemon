@@ -9,10 +9,36 @@ namespace TerrariumDaemon.Net
     [Serializable] public class GuestAuthRequest { public string userId; }
     [Serializable] public class GuestAuthResponse { public bool ok; public string userId; public string token; }
     [Serializable] public class SyncRequest { public string userId; public TerrariumBoard board; }
+    // JsonUtility emits empty values for null fields. Omit unused fields by construction.
+    [Serializable] public class DecomposerFeedRequest { public string role = "DECOMPOSER"; public int revision; }
+    [Serializable] public class UnitFeedRequest { public string role; public string unitId; public int revision; }
+    [Serializable] public class DecomposerFeedSyncRequest { public string userId; public TerrariumBoard board; public DecomposerFeedRequest feed; }
+    [Serializable] public class UnitFeedSyncRequest { public string userId; public TerrariumBoard board; public UnitFeedRequest feed; }
     [Serializable] public class UserRequest { public string userId; }
     [Serializable] public class ClaimRequest { public string userId; public string battleId; }
 
     [Serializable] public class ResourceTotals { public long biomass; public long spores; }
+    // Soil is stored in sixtieths, including partial minutes of production.
+    [Serializable] public class SoilState { public int leaves, organic, nutrients; }
+    [Serializable] public class CareState { public int revision, level; }
+    [Serializable] public class ActivityCounts { public int raids, wins, claims; }
+    [Serializable] public class PlayerProgress { public ActivityCounts daily, lifetime; public int resetInSeconds; }
+
+    [Serializable]
+    public class AccountStateResponse
+    {
+        public bool ok;
+        public string userId;
+        public bool hasSnapshot;
+        public TerrariumBoard board;
+        public int powerRating;
+        public SoilState soil;
+        public CareState care;
+        public ResourceTotals totals;
+        public long syncedAt, syncedAtMs;
+        public PlayerProgress progress;
+        public int raidCooldownSeconds;
+    }
 
     [Serializable]
     public class SyncResponse
@@ -22,7 +48,11 @@ namespace TerrariumDaemon.Net
         public TerrariumBoard board;
         public OfflineYield offlineYield;
         public ResourceTotals totals;
-        public long syncedAt;
+        public long syncedAt, syncedAtMs;
+        public SoilState soil;
+        public CareState care;
+        public PlayerProgress progress;
+        public int raidCooldownSeconds;
     }
 
     [Serializable]
@@ -33,6 +63,8 @@ namespace TerrariumDaemon.Net
         public int attackerPower;
         public int defenderPower;
         public AsyncBattleOutcome outcome;
+        public int raidCooldownSeconds;
+        public PlayerProgress progress;
     }
 
     [Serializable]
@@ -52,6 +84,7 @@ namespace TerrariumDaemon.Net
     [Serializable]
     public class InboxResponse
     {
+        public PlayerProgress progress;
         public string userId;
         public List<BattleReplay> unclaimedBattles = new List<BattleReplay>();
         public List<BattleReplay> defenseReports = new List<BattleReplay>();
@@ -60,6 +93,7 @@ namespace TerrariumDaemon.Net
     [Serializable]
     public class ClaimResponse
     {
+        public PlayerProgress progress;
         public bool ok;
         public bool claimed;
         public long biomass;
