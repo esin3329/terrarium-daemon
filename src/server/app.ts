@@ -22,14 +22,16 @@ const UnitSchema = z.object({
   y: z.number().int().min(0).max(3),
 });
 
-const UserId = z.string().min(3).max(64);
+const UserId = z.string().min(3, 'String must contain at least 3 character(s)').max(64, 'String must contain at most 64 character(s)');
 
 const GuestSchema = z.object({ userId: UserId.or(z.literal('')).optional() });
 const SyncSchema = z.object({
   feed: z.object({
     role: z.enum(['PRODUCER', 'PREDATOR', 'GUARDIAN', 'DECOMPOSER']),
     unitId: z.string().min(1).max(32).optional(),
-    revision: z.number().int().nonnegative(),
+    // Zod 4's int() rejects integers outside the safe range, unlike the v3 API.
+    revision: z.number().refine(Number.isInteger, 'Expected integer, received float')
+      .nonnegative('Number must be greater than or equal to 0'),
   }).optional(),
   board: z.object({
     biomeId: z.string().min(1).max(32),
@@ -37,7 +39,12 @@ const SyncSchema = z.object({
   }),
 });
 const RaidSchema = z.object({});
-const ClaimSchema = z.object({ battleId: z.string().uuid() });
+// The v3 UUID check accepted all version and variant bits.
+const ClaimSchema = z.object({ battleId: z.guid({ error: ({ input }) => {
+  if (typeof input === 'string') return 'Invalid uuid';
+  if (input === undefined) return 'Required';
+  return `Expected string, received ${input === null ? 'null' : Array.isArray(input) ? 'array' : typeof input}`;
+} }) });
 
 const DEFENSE_REPORT_WINDOW_SEC = 24 * 60 * 60;
 
@@ -60,11 +67,8 @@ export interface AppDeps {
   rateLimit?: { windowSec: number; maxRequests: number } | false;
 }
 
-async function readJson<T>(
-  req: { text: () => Promise<string> },
-  schema: z.ZodType<T>,
-  options: { allowEmpty?: boolean; owner?: string }
-): Promise<T> {
+async function readJson<T>(req: { text: () => Promise<string> }, schema: z.ZodType<T>,
+  options: { allowEmpty?: boolean; owner?: string }): Promise<T> {
   let body: unknown;
   try {
     const raw = await req.text();
@@ -77,9 +81,8 @@ async function readJson<T>(
   }
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    throw new HTTPException(400, {
-      res: Response.json({ error: 'INVALID_PAYLOAD', details: parsed.error.flatten() }, { status: 400 }),
-    });
+    const payload = { error: 'INVALID_PAYLOAD', details: z.flattenError(parsed.error) };
+    throw new HTTPException(400, { res: Response.json(payload, { status: 400 }) });
   }
   return parsed.data;
 }
