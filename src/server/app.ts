@@ -5,7 +5,7 @@ import { getConnInfo } from '@hono/node-server/conninfo';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
-import { z } from 'zod';
+import * as z from 'zod';
 import { ENGINE_VERSION, computePowerRating, resolveAsyncBattle, validateBoard } from '../shared/battle.js';
 import type { TerrariumBoard } from '../shared/types.js';
 import { hydrateBoard, MAX_UNIT_LEVEL, MIN_UNIT_LEVEL } from '../shared/units.js';
