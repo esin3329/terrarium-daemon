@@ -5,7 +5,7 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TerrariumStore } from '../src/server/store.js';
 import { createApp } from '../src/server/app.js';
-import { AUTO_RAID_INTERVAL_SEC, runAutoRaidTick } from '../src/server/scheduler.js';
+import { AUTO_RAID_ACTIVE_WINDOW_SEC, AUTO_RAID_INTERVAL_SEC, runAutoRaidTick } from '../src/server/scheduler.js';
 import { calculateOfflineYield, resolveAsyncBattle } from '../src/shared/battle.js';
 import { createStarterBoard } from '../src/shared/units.js';
 import { boardA, boardHuge } from './fixtures.js';
@@ -231,6 +231,31 @@ describe('Durable Object SQLite contract', () => {
     expect(db.getUnclaimedRewards('bob')).toHaveLength(1);
     expect(db.pruneOldBattles(now + 31 * 86400)).toBe(1);
     expect(db.pruneOldBattles(now + 31 * 86400)).toBe(0);
+  });
+
+  it('enforces the same 14-day activity window for auto raids', () => {
+    db.seedBotSnapshots(now);
+    db.syncSnapshot('alice', boardA, 100, now);
+    db.syncSnapshot('bob', boardA, 100, now - 1);
+    // alice's stale auto raid keeps the interval satisfied, isolating the window check.
+    sql.prepare("UPDATE terrarium_snapshots SET last_auto_raid_at = ? WHERE user_id = 'alice'").run(now);
+    const tick = (at: number) => runAutoRaidTick({ db, now: () => at, newSeed: () => 42 });
+    const edge = now + AUTO_RAID_ACTIVE_WINDOW_SEC;
+
+    expect(db.getAutoRaidEligibleUserIds(edge, AUTO_RAID_INTERVAL_SEC, undefined, AUTO_RAID_ACTIVE_WINDOW_SEC))
+      .toEqual(['alice']);
+    expect(db.getAutoRaidEligibleUserIds(edge + 1, AUTO_RAID_INTERVAL_SEC, undefined, AUTO_RAID_ACTIVE_WINDOW_SEC))
+      .toEqual([]);
+    expect(tick(edge)).toEqual({ checked: 1, executed: 1, skippedNoOpponent: 0 });
+    expect(tick(edge + 1)).toEqual({ checked: 0, executed: 0, skippedNoOpponent: 0 });
+
+    const resolve = vi.fn(() => resolveAsyncBattle(boardA, boardA, 7));
+    expect(db.executeAutoRaid('bob', edge, AUTO_RAID_INTERVAL_SEC, resolve)).toEqual({ status: 'ineligible' });
+    expect(resolve).not.toHaveBeenCalled();
+
+    db.syncSnapshot('bob', boardA, 100, edge + 1);
+    expect(tick(edge + 1 + AUTO_RAID_INTERVAL_SEC - 1).checked).toBe(0);
+    expect(tick(edge + 1 + AUTO_RAID_INTERVAL_SEC)).toEqual({ checked: 1, executed: 1, skippedNoOpponent: 0 });
   });
 });
 

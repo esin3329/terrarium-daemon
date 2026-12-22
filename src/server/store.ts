@@ -44,6 +44,8 @@ export interface BattleRow {
 
 export const MATCH_RANGE = 0.15; // ±15% power_rating
 export const MATCH_FALLBACK_RANGE = 0.30;
+// Players who have not synced for longer than this stop receiving automatic raids.
+export const AUTO_RAID_ACTIVE_WINDOW_SEC = 14 * 24 * 60 * 60;
 const MATCH_CANDIDATES = 10;
 export type ResolveBattle = (attacker: TerrariumBoard, defender: TerrariumBoard) => AsyncBattleOutcome;
 
@@ -68,9 +70,12 @@ export interface TerrariumStore {
     { offlineYield: OfflineYield; row: SnapshotRow; soil: Soil; care: Care };
   seedBotSnapshots(nowSec: number): number;
   findOpponent(attackerId: string, powerRating: number): SnapshotRow | undefined;
-  getAutoRaidEligibleUserIds(nowSec: number, intervalSec: number, limit?: number): string[];
-  executeAutoRaid(userId: string, nowSec: number, intervalSec: number, resolve: ResolveBattle):
-    RaidResult | { status: 'ineligible' };
+  getAutoRaidEligibleUserIds(
+    nowSec: number, intervalSec: number, limit?: number, activeWindowSec?: number
+  ): string[];
+  executeAutoRaid(
+    userId: string, nowSec: number, intervalSec: number, resolve: ResolveBattle, activeWindowSec?: number
+  ): RaidResult | { status: 'ineligible' };
   executeRaid(userId: string, nowSec: number, raidCooldownSec: number, resolve: ResolveBattle):
     RaidResult | { status: 'missing' } | { status: 'cooldown'; retryAfterSeconds: number };
   pruneOldBattles(nowSec: number, options?: { claimedTtlSec?: number; unclaimedTtlSec?: number }): number;
@@ -298,19 +303,29 @@ export abstract class SqliteStoreBase {
     return undefined;
   }
 
-  getAutoRaidEligibleUserIds(nowSec: number, intervalSec: number, limit = 100): string[] {
+  getAutoRaidEligibleUserIds(
+    nowSec: number, intervalSec: number, limit = 100, activeWindowSec = AUTO_RAID_ACTIVE_WINDOW_SEC
+  ): string[] {
     // Rotate the batch so unmatched players cannot permanently block later users.
     return this.rows<{ user_id: string }>(`
       SELECT user_id FROM terrarium_snapshots WHERE is_bot = 0
         AND ? - (CASE WHEN last_auto_raid_at > 0 THEN last_auto_raid_at ELSE last_synced_at END) >= ?
+        AND ? - last_synced_at <= ?
       ORDER BY random() LIMIT ?
-    `, nowSec, intervalSec, limit).map((row) => row.user_id);
+    `, nowSec, intervalSec, nowSec, activeWindowSec, limit).map((row) => row.user_id);
   }
 
-  executeAutoRaid(userId: string, nowSec: number, intervalSec: number, resolve: ResolveBattle) {
+  executeAutoRaid(
+    userId: string,
+    nowSec: number,
+    intervalSec: number,
+    resolve: ResolveBattle,
+    activeWindowSec = AUTO_RAID_ACTIVE_WINDOW_SEC
+  ) {
     return this.atomic(() => {
       const attacker = this.getSnapshot(userId);
       if (!attacker || attacker.is_bot !== 0) return { status: 'ineligible' } as const;
+      if (nowSec - attacker.last_synced_at > activeWindowSec) return { status: 'ineligible' } as const;
       const previous = attacker.last_auto_raid_at > 0 ? attacker.last_auto_raid_at : attacker.last_synced_at;
       if (nowSec - previous < intervalSec) return { status: 'ineligible' } as const;
       return this.recordRaid(attacker, nowSec, 'last_auto_raid_at', resolve);
