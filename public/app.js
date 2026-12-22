@@ -1170,8 +1170,12 @@ $('restore-account').addEventListener('click', async () => {
     reconnectPending = false;
 
     const receivedAtMs = Date.now();
-    const idleOriginMs = idleClockOrigin(receivedAtMs, performance.now() - started, data.syncedAt, data.syncedAtMs);
     if (data.hasSnapshot) {
+      const ageMs = Number.isSafeInteger(data.syncedAtMs) && Number.isSafeInteger(data.syncedAt)
+        ? Math.max(0, data.syncedAtMs - data.syncedAt * 1000) : 0;
+      const roundTripMs = performance.now() - started;
+      const latencyMs = roundTripMs >= 0 && roundTripMs < 2000 ? Math.round(roundTripMs) : 0;
+      const idleOriginMs = Math.round(receivedAtMs - ageMs - latencyMs);
       board = hydrateBoard(data.board);
       boardRevision++;
       syncedRevision = boardRevision;
