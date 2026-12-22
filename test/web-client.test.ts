@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { Script } from 'node:vm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/server/app.js';
@@ -28,6 +28,33 @@ const effects = {
 };
 const sounds = ['place', 'upgrade', 'attack', 'reflect', 'win', 'loss', 'claim']
   .map(name => '/assets/sfx/' + name + '.wav');
+
+// The precache list the service worker must publish, in order.
+const precacheShell = [
+  './', './index.html', './style.css', './app.js', './habitat.js',
+  './battle-stage.js', './climate.js', './pixel-creatures.js', './sfx.js',
+  './manifest.webmanifest', './favicon.svg',
+  './icons/icon-192.png', './icons/apple-touch-icon.png',
+  './shared/battle.js', './shared/units.js', './shared/report.js',
+  './assets/bg/habitat.webp',
+  './assets/creatures/producer.webp', './assets/creatures/predator.webp',
+  './assets/creatures/guardian.webp', './assets/creatures/decomposer.webp',
+  './assets/fx/fx_spore.png',
+  './assets/sfx/place.wav', './assets/sfx/upgrade.wav', './assets/sfx/attack.wav',
+  './assets/sfx/reflect.wav', './assets/sfx/win.wav', './assets/sfx/loss.wav',
+  './assets/sfx/claim.wav',
+];
+
+// Loaded lazily on demand, so these stay out of the install-time precache.
+const deferredAssets = [
+  './assets/bg/moonlit.webp', './assets/bg/sun-gate.webp',
+  ...['producer', 'predator', 'guardian', 'decomposer'].flatMap(role =>
+    [2, 3].map(tier => './assets/creatures/' + role + '-' + tier + '.webp')),
+  ...creatures.map(path => '.' + path),
+  './assets/fx/fx_slash.png', './assets/fx/fx_reflect.png',
+  './icons/icon-512.png', './icons/icon-maskable-512.png',
+  './og-image.jpg', './screenshots/desktop-wide.png', './screenshots/mobile-narrow.png',
+];
 
 function jpegDimensions(jpeg: Buffer) {
   let offset = 2; // Skip SOI, then follow segment lengths up to the first frame.
@@ -132,7 +159,7 @@ describe('installable web client', () => {
     expect(wav.subarray(8, 12).toString()).toBe('WAVE');
   });
 
-  it('precaches both creature styles, backgrounds, VFX and sound effects during installation', async () => {
+  it('precaches only the core shell and tier-1 assets during installation', async () => {
     const addAll = vi.fn();
     let install!: (event: { waitUntil: (promise: Promise<void>) => void }) => void;
     new Script(asset('sw.js')).runInNewContext({
@@ -144,18 +171,54 @@ describe('installable web client', () => {
       },
     });
     await new Promise<void>(resolve => install({ waitUntil: resolve }));
-    const paths = [...creatures, ...Object.keys(effects), ...sounds, '/sfx.js', '/pixel-creatures.js'].map(path => '.' + path);
-    paths.push('./habitat.js', './assets/bg/habitat.webp', './climate.js', './assets/bg/moonlit.webp');
-    paths.push('./battle-stage.js', './assets/bg/sun-gate.webp');
-    for (const name of ['producer', 'guardian', 'predator', 'decomposer']) {
-      paths.push('./assets/creatures/' + name + '.webp');
-      for (const tier of [2, 3]) {
-        const file = './assets/creatures/' + name + '-' + tier + '.webp';
-        expect(readFileSync('public/' + file).toString('ascii', 8, 12)).toBe('WEBP');
-        paths.push(file);
-      }
+
+    expect(addAll).toHaveBeenCalledOnce();
+    const entries = addAll.mock.calls[0][0] as string[];
+    expect(entries).toEqual(precacheShell);
+    expect(new Set(entries).size).toBe(entries.length);
+
+    for (const path of deferredAssets) {
+      expect(entries, path).not.toContain(path);
+      // Deferred assets stay on disk for on-demand caching.
+      expect(existsSync('public/' + path.slice(2)), path).toBe(true);
     }
-    expect(addAll).toHaveBeenCalledWith(expect.arrayContaining(paths));
+    for (const file of ['producer', 'predator', 'guardian', 'decomposer']
+      .flatMap(role => [2, 3].map(tier => 'assets/creatures/' + role + '-' + tier + '.webp'))) {
+      expect(readFileSync('public/' + file).toString('ascii', 8, 12)).toBe('WEBP');
+    }
+  });
+
+  it('keeps the install-time precache payload under 1.3 MiB of on-disk bytes', () => {
+    const files = precacheShell.filter(path => path !== './' && !path.startsWith('./shared/'));
+    const bytes = files.reduce((total, path) => total + statSync('public/' + path.slice(2)).size, 0);
+    expect(files.length).toBeGreaterThan(20);
+    expect(bytes).toBeLessThan(1.3 * 1024 * 1024);
+  });
+
+  it('caches a deferred heavy asset on demand into the v30 cache', async () => {
+    const origin = 'https://example.test';
+    const events: Record<string, (event: unknown) => void> = {};
+    // Node's `new Response()` reports type 'default'; a real basic fetch reports 'basic'.
+    const cacheable = { ok: true, status: 200, type: 'basic', clone() { return this; } };
+    const put = vi.fn<(request: Request, response: Response) => Promise<void>>(async () => undefined);
+    const open = vi.fn(async () => ({ put, match: vi.fn(async () => undefined), addAll: vi.fn() }));
+    new Script(asset('sw.js')).runInNewContext({
+      URL, fetch: vi.fn(async () => cacheable), caches: { open }, self: {
+        location: { origin },
+        addEventListener(name: string, handler: (event: unknown) => void) { events[name] = handler; },
+      },
+    });
+    let served!: Promise<unknown>;
+    events.fetch({
+      request: new Request(origin + '/assets/bg/sun-gate.webp'),
+      respondWith: (promise: Promise<unknown>) => { served = promise; },
+    });
+    await expect(served).resolves.toBe(cacheable);
+    expect(open).toHaveBeenCalledWith('terrarium-daemon-v30');
+    expect(put).toHaveBeenCalledOnce();
+    const [[cachedRequest, cachedResponse]] = put.mock.calls;
+    expect(cachedResponse).toBe(cacheable);
+    expect(cachedRequest.url).toBe(origin + '/assets/bg/sun-gate.webp');
   });
 
   it('keeps scripts and styles external under the static host CSP', () => {
