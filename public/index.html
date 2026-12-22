@@ -61,6 +61,7 @@
       <button id="install"><svg><use href="#download"/></svg>앱 설치</button></div>
         <button id="sync"><svg><use href="#refresh"/></svg>동기화</button>
         <button id="motion" aria-pressed="true">생태계 움직임</button>
+        <button id="backup" type="button">계정 백업·복구</button>
         <div class="climate-controls">
           <label>빛 <select id="light">
             <option value="auto">기기 시각</option><option value="day">낮</option>
@@ -245,5 +246,21 @@
   <form method="dialog"><button autofocus>확인</button></form>
 </dialog>
 <dialog id="hint"><h2>테라리움 데몬 설치</h2><p>iPhone 또는 iPad에서는 Safari의 공유 메뉴에서 ‘홈 화면에 추가’를 선택하세요.</p><p>다른 브라우저에서는 메뉴에서 ‘앱 설치’ 또는 ‘홈 화면에 추가’를 찾아보세요.</p><form method="dialog"><button>닫기</button></form></dialog>
+<dialog id="account-dialog" aria-labelledby="account-title">
+  <h2 id="account-title">계정 백업 및 복구</h2>
+  <label for="backup-code">현재 계정 백업 코드</label>
+  <div class="line account-row">
+    <input id="backup-code" type="text" readonly aria-label="계정 백업 코드">
+    <button id="copy-backup" type="button">코드 복사</button>
+  </div>
+  <small>다른 기기나 브라우저로 옮길 수 있어요. 코드가 노출되면 타인이 이 계정에 접근할 수 있으니 안전하게 보관하세요.</small>
+  <label for="restore-code">백업 코드로 계정 불러오기</label>
+  <div class="line account-row">
+    <input id="restore-code" type="password" autocomplete="off" placeholder="td1:player-...:..." aria-label="복구 코드 입력">
+    <button id="restore-account" type="button">계정 불러오기</button>
+  </div>
+  <p id="account-msg" role="status"></p>
+  <form method="dialog"><button>닫기</button></form>
+</dialog>
 </body>
 </html>

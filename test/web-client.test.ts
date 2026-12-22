@@ -195,7 +195,7 @@ describe('installable web client', () => {
     expect(bytes).toBeLessThan(1.3 * 1024 * 1024);
   });
 
-  it('caches a deferred heavy asset on demand into the v30 cache', async () => {
+  it('caches a deferred heavy asset on demand into the v31 cache', async () => {
     const origin = 'https://example.test';
     const events: Record<string, (event: unknown) => void> = {};
     // Node's `new Response()` reports type 'default'; a real basic fetch reports 'basic'.
@@ -214,11 +214,18 @@ describe('installable web client', () => {
       respondWith: (promise: Promise<unknown>) => { served = promise; },
     });
     await expect(served).resolves.toBe(cacheable);
-    expect(open).toHaveBeenCalledWith('terrarium-daemon-v30');
+    expect(open).toHaveBeenCalledWith('terrarium-daemon-v31');
     expect(put).toHaveBeenCalledOnce();
     const [[cachedRequest, cachedResponse]] = put.mock.calls;
     expect(cachedResponse).toBe(cacheable);
     expect(cachedRequest.url).toBe(origin + '/assets/bg/sun-gate.webp');
+  });
+
+  it('includes guest account backup and restore dialog controls', () => {
+    const html = asset('index.html');
+    for (const id of ['backup', 'account-dialog', 'backup-code', 'copy-backup', 'restore-code', 'restore-account', 'account-msg']) {
+      expect(html, id).toContain(`id="${id}"`);
+    }
   });
 
   it('keeps scripts and styles external under the static host CSP', () => {

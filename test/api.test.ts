@@ -124,6 +124,67 @@ it('widens matchmaking for a 23% gap only when no close opponent exists', async 
   expect((await (await post(raidPath, {})).json()).defenderId).toBe('ghost');
 });
 
+describe('GET /api/v1/terrarium', () => {
+  const path = '/api/v1/terrarium';
+
+  it('returns 401 when unauthenticated or given an invalid token', async () => {
+    const headerCases: HeadersInit[] = [{}, { authorization: 'Bearer bogus' }, { authorization: 'Bearer ' + 'a'.repeat(43) }];
+    for (const headers of headerCases) {
+      const res = await app.request(path, { headers });
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: 'UNAUTHORIZED' });
+    }
+  });
+
+  it('returns starter state with hasSnapshot false before first sync without creating a snapshot', async () => {
+    const res = await app.request(path, { headers: auth('alice') });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: true,
+      userId: 'alice',
+      hasSnapshot: false,
+      totals: STARTER_BUDGET,
+      syncedAt: 0,
+      syncedAtMs: clock * 1000,
+      progress: db.getProgress('alice', clock),
+      raidCooldownSeconds: 0,
+    });
+    expect(db.getSnapshot('alice')).toBeUndefined();
+  });
+
+  it('returns authoritative synced state without mutating DB or advancing last_synced_at', async () => {
+    const starter = createStarterBoard();
+    await post(sync, { board: starter });
+    await post(sync, { board: boardB }, 'bob');
+    clock += 120;
+    const synced = await (await post(sync, { board: starter, feed: { role: 'DECOMPOSER', revision: 0 } })).json();
+    const raid = await post(raidPath, {});
+    expect(raid.status).toBe(200);
+    const syncedAt = synced.syncedAt;
+    clock += 5;
+    const before = db.getAccountState('alice');
+
+    const res = await app.request(path, { headers: auth('alice') });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: true,
+      userId: 'alice',
+      hasSnapshot: true,
+      board: hydrateBoard(starter),
+      powerRating: computePowerRating(hydrateBoard(starter)),
+      soil: synced.soil,
+      care: { revision: 1, level: 2 },
+      totals: synced.totals,
+      syncedAt,
+      syncedAtMs: clock * 1000,
+      progress: db.getProgress('alice', clock),
+      raidCooldownSeconds: 25,
+    });
+    expect(db.getAccountState('alice')).toEqual(before);
+    expect(db.getSnapshot('alice')!.last_synced_at).toBe(syncedAt);
+  });
+});
+
 describe('POST /api/v1/terrarium/sync', () => {
   it('uses the same server sample for the preview anchor and settlement', async () => {
     let timeMs = clock * 1000 + 700;

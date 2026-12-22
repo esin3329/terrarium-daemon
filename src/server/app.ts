@@ -8,7 +8,7 @@ import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { ENGINE_VERSION, computePowerRating, resolveAsyncBattle, validateBoard } from '../shared/battle.js';
 import type { TerrariumBoard } from '../shared/types.js';
-import { hydrateBoard, MAX_UNIT_LEVEL, MIN_UNIT_LEVEL } from '../shared/units.js';
+import { hydrateBoard, MAX_UNIT_LEVEL, MIN_UNIT_LEVEL, STARTER_BUDGET } from '../shared/units.js';
 import { extractBearerToken, generateGuestUserId, generateToken, hashToken } from './auth.js';
 import { FeedingError, InsufficientResourcesError, type BattleRow, type TerrariumStore } from './store.js';
 
@@ -208,6 +208,41 @@ export function createApp({
     const token = generateToken();
     if (!db.createUser(userId, hashToken(token), now())) return c.json({ error: 'USER_ALREADY_EXISTS' }, 409);
     return c.json({ ok: true, userId, token }, 201);
+  });
+
+  app.get('/api/v1/terrarium', (c) => {
+    const syncedAtMs = nowMs();
+    const nowSec = Math.floor(syncedAtMs / 1000);
+    const userId = c.get('userId');
+    const state = db.getAccountState(userId);
+    const progress = db.getProgress(userId, nowSec);
+    if (!state) {
+      return c.json({
+        ok: true,
+        userId,
+        hasSnapshot: false,
+        totals: STARTER_BUDGET,
+        syncedAt: 0,
+        syncedAtMs,
+        progress,
+        raidCooldownSeconds: 0,
+      });
+    }
+    const board = hydrateBoard(JSON.parse(state.row.board_json));
+    return c.json({
+      ok: true,
+      userId,
+      hasSnapshot: true,
+      board,
+      powerRating: state.row.power_rating,
+      soil: state.soil,
+      care: state.care,
+      totals: { biomass: state.row.biomass, spores: state.row.spores },
+      syncedAt: state.row.last_synced_at,
+      syncedAtMs,
+      progress,
+      raidCooldownSeconds: state.row.last_raid_at > 0 ? Math.max(0, state.row.last_raid_at + raidCooldownSec - nowSec) : 0,
+    });
   });
 
   app.post('/api/v1/terrarium/sync', async (c) => {
