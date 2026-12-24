@@ -14,7 +14,7 @@ if (!hasIndex) {
 await rm(assets, { recursive: true, force: true });
 if (hasIndex) await cp(publicDir, assets, { recursive: true });
 await mkdir(join(assets, 'shared'), { recursive: true });
-for (const file of ['battle.js', 'units.js', 'report.js']) {
+for (const file of ['battle.js', 'units.js', 'report.js', 'biomes.js']) {
   await copyFile(join(root, 'dist/shared', file), join(assets, 'shared', file));
 }
 

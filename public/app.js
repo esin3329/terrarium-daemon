@@ -8,6 +8,7 @@ import {
 import { isMuted, toggleMuted, playSfx } from './sfx.js';
 import { pixelCreature } from './pixel-creatures.js';
 import { forestClimate } from './climate.js';
+import { BIOMES, DEFAULT_BIOME_ID, getBiome, isKnownBiome, isBiomeUnlocked, boardTotalLevels, unlockedBiomes } from './shared/biomes.js';
 import { formName, portrait, recordForms, renderHabitat, renderSoil, selectedRole, showPanel, tierOf } from './habitat.js';
 import { API_ERRORS, apiRequest, fetchLeaderboard, formatBackupCode, parseBackupCode, probeAccount, readPref, savePref } from './api.js';
 import { createGoals, createGuide } from './goals.js';
@@ -60,7 +61,7 @@ const save = (key, value) => savePref(key, value, status);
 function loadBoard(value) {
   try {
     const data = JSON.parse(value);
-    if (data?.biomeId === 'moss-cave' && !validateBoard(data).length) return hydrateBoard(data);
+    if (isKnownBiome(data?.biomeId) && !validateBoard(data).length) return hydrateBoard(data);
   } catch { /* Invalid local data cannot be sent to the server. */ }
   return createStarterBoard();
 }
@@ -168,7 +169,54 @@ function drawCell(cell, unit, front, active = false, combat = false) {
 }
 
 const unitAt = i => board.units.find(u => u.y * GRID_COLS + u.x === i);
+const unlocked = new Set([DEFAULT_BIOME_ID]);
+try {
+  const ids = JSON.parse(readPref('biomes'));
+  if (Array.isArray(ids)) ids.filter(isKnownBiome).forEach(id => unlocked.add(id));
+} catch { /* Rebuild unlocks from the current board and cached snapshot. */ }
+
+function rememberBiomes(source) {
+  if (isKnownBiome(source.biomeId)) unlocked.add(source.biomeId);
+  for (const id of unlockedBiomes(boardTotalLevels(source))) unlocked.add(id);
+}
+
+const biomeSelect = $('biome');
+for (const info of BIOMES) {
+  const option = node('option', info.name);
+  option.value = info.id;
+  option.title = info.tagline;
+  biomeSelect.append(option);
+}
+if (snapshot) rememberBiomes(snapshot.board);
+
+function renderBiome() {
+  rememberBiomes(board);
+  const ids = JSON.stringify([...unlocked]);
+  if (ids !== readPref('biomes')) save('biomes', ids);
+  for (const option of biomeSelect.options) {
+    const info = getBiome(option.value);
+    option.textContent = unlocked.has(info.id) ? info.name : `${info.name} (Lv합 ${info.unlockLevels})`;
+  }
+  const info = getBiome(board.biomeId);
+  biomeSelect.value = info.id;
+  document.body.dataset.biome = info.id;
+  $('observe').setAttribute('aria-label', `${info.name} 생태계`);
+}
+
+biomeSelect.addEventListener('change', () => {
+  const next = biomeSelect.value;
+  const info = getBiome(next);
+  const total = boardTotalLevels(board);
+  if (!isKnownBiome(next) || !isBiomeUnlocked(next, total, unlocked)) {
+    status(`${info.name}은(는) 유닛 레벨 합 ${info.unlockLevels}부터 열려요 (현재 ${total}/${info.unlockLevels})`);
+    biomeSelect.value = getBiome(board.biomeId).id;
+    return;
+  }
+  change({ ...board, biomeId: next }, 'place');
+});
+
 function renderBoard() {
+  renderBiome();
   updateForest();
   renderHabitat(board, snapshot?.care?.level);
   chooseResident();
@@ -413,14 +461,14 @@ async function loadRanking() {
     const metrics = [rankSort, ...Object.keys(rankMetrics).filter(key => key !== rankSort)];
     const stats = entry => metrics.map(key => rankMetrics[key](entry));
     banner.textContent = me
-      ? `내 순위 ${me.rank}위 / ${fmt(totalPlayers)}명 · ${stats(me).join(' · ')}`
+      ? `내 순위 ${me.rank}위 / ${fmt(totalPlayers)}명 · ${getBiome(me.biomeId).name} · ${stats(me).join(' · ')}`
       : '먼저 배치를 동기화하면 내 순위가 표시돼요.';
     for (const entry of entries) {
       const row = node('li');
       row.classList.toggle('self', entry.isSelf);
       const [primary, ...secondary] = stats(entry);
       row.append(node('b', entry.rank), node('span', entry.isSelf ? '나' : entry.userId),
-        node('strong', primary), node('small', [entry.biomeId, ...secondary].join(' · ')));
+        node('strong', primary), node('small', [getBiome(entry.biomeId).name, ...secondary].join(' · ')));
       rows.append(row);
     }
   } catch (error) {
@@ -496,7 +544,7 @@ function controls() {
   for (const button of document.querySelectorAll('#sync,#inbox,#all,.claim')) {
     button.disabled = busy || !navigator.onLine;
   }
-  for (const button of document.querySelectorAll('#board button,#reset')) {
+  for (const button of document.querySelectorAll('#board button,#reset,#biome')) {
     button.disabled = busy;
   }
   hud();

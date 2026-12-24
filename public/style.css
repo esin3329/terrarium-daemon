@@ -358,6 +358,20 @@ dialog::backdrop { background: #030806bd }
 #habitat[data-light=dusk] .atmosphere { background: linear-gradient(#ff793987,#ff985346 44%,transparent 65%); mix-blend-mode: hard-light }
 .atmosphere { overflow: hidden; clip-path: polygon(0 0,100% 0,100% 51%,60% 58%,0 49%) }
 .atmosphere::before,.atmosphere::after { content: ''; position: absolute; inset: -20% }
+body[data-biome="amber-marsh"] #habitat { border-color: #efbc71 }
+body[data-biome="amber-marsh"] .atmosphere {
+  backdrop-filter: sepia(.55) saturate(1.4);
+  background: linear-gradient(165deg,#ffcb5e66,#bb591838 40%,transparent 64%)
+}
+body[data-biome="titan-grove"] #habitat {
+  border-color: #80cba4;
+  box-shadow: 0 0 26px #f7d27338, inset 0 0 46px #00392dc9
+}
+body[data-biome="titan-grove"] .atmosphere {
+  backdrop-filter: saturate(1.3);
+  background: radial-gradient(ellipse at 60% 18%,#fff5afad, #eabe543d 16%, transparent 35%),
+    linear-gradient(#00393299,#00654947 38%,transparent 60%)
+}
 #habitat[data-sky=rain] .atmosphere::before { background: #15305355 }
 #habitat[data-sky=rain] .atmosphere::after {
   background-image: repeating-linear-gradient(102deg,transparent 0 31px,#d9faff9c 31px 32px,transparent 32px 63px);
