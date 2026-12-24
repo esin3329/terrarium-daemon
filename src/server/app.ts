@@ -276,6 +276,14 @@ export function createApp({
     });
   });
 
+  app.get('/api/v1/leaderboard', (c) => {
+    const requested = c.req.query('sort');
+    const sort = requested === 'stability' || requested === 'wins' ? requested : 'power';
+    const value = Number(c.req.query('limit')?.trim() || 20);
+    const limit = Number.isFinite(value) ? Math.max(1, Math.min(50, Math.trunc(value))) : 20;
+    return c.json({ ok: true, ...db.getLeaderboard({ sort, limit, userId: c.get('userId') }) });
+  });
+
   app.post('/api/v1/battles/raid', async (c) => {
     const userId = c.get('userId');
     await readJson(c.req, RaidSchema, { owner: userId });

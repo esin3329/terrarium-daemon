@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TerrariumDb } from '../src/server/db.js';
 import type { TerrariumStore } from '../src/server/store.js';
 import { createApp } from '../src/server/app.js';
 import { AUTO_RAID_ACTIVE_WINDOW_SEC, AUTO_RAID_INTERVAL_SEC, runAutoRaidTick } from '../src/server/scheduler.js';
@@ -67,6 +68,28 @@ async function guest() {
 }
 
 describe('Durable Object SQLite contract', () => {
+  it('matches Node leaderboard ordering and excludes bots in every mode', () => {
+    const node = new TerrariumDb(':memory:');
+    try {
+      for (const store of [node, db]) {
+        store.seedBotSnapshots(now);
+        store.syncSnapshot('alice', boardA, 110, now);
+        store.syncSnapshot('bob', createStarterBoard(), 105, now);
+        store.syncSnapshot('carol', boardA, 100, now);
+        store.executeRaid('carol', now, 0, (a, b) => ({ ...resolveAsyncBattle(a, b, 1), winnerSide: 'ATTACKER' }));
+      }
+      for (const [sort, first] of [['power', 'alice'], ['stability', 'bob'], ['wins', 'carol']] as const) {
+        const options = { sort, userId: 'carol', limit: 1 };
+        const result = db.getLeaderboard(options);
+        expect(result).toEqual(node.getLeaderboard(options));
+        expect(result.totalPlayers).toBe(3);
+        expect(result.entries[0].userId).toBe(first);
+      }
+    } finally {
+      node.close();
+    }
+  });
+
   it('reports the driver and engine version and probes the database', async () => {
     const ping = vi.spyOn(db, 'ping');
     expect(await (await app.request('/health')).json()).toEqual({

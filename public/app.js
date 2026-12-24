@@ -8,8 +8,8 @@ import {
 import { isMuted, toggleMuted, playSfx } from './sfx.js';
 import { pixelCreature } from './pixel-creatures.js';
 import { forestClimate } from './climate.js';
-import { formName, portrait, renderHabitat, renderSoil, selectedRole, showPanel, tierOf } from './habitat.js';
-import { API_ERRORS, apiRequest, formatBackupCode, parseBackupCode, probeAccount, readPref, savePref } from './api.js';
+import { formName, portrait, recordForms, renderHabitat, renderSoil, selectedRole, showPanel, tierOf } from './habitat.js';
+import { API_ERRORS, apiRequest, fetchLeaderboard, formatBackupCode, parseBackupCode, probeAccount, readPref, savePref } from './api.js';
 import { createGoals, createGuide } from './goals.js';
 import { createReplay } from './replay.js';
 
@@ -390,7 +390,60 @@ $('population').addEventListener('click', event => {
   placing = role;
   hud();
 });
+let rankSort = 'power';
+let rankRequest = 0;
+const rankMetrics = {
+  power: entry => '전투력 ' + fmt(entry.powerRating),
+  stability: entry => '안정도 ' + entry.stabilityScore + '%',
+  wins: entry => fmt(entry.wins) + '승',
+};
+
+async function loadRanking() {
+  const requestId = ++rankRequest;
+  const account = token;
+  const banner = $('rank-me');
+  const rows = $('rank-rows');
+  rows.replaceChildren();
+  banner.textContent = '순위를 불러오는 중…';
+  const current = () => requestId === rankRequest && account === token && !$('ranking').hidden;
+  try {
+    if (!navigator.onLine || !account) throw new Error();
+    const { entries, me, totalPlayers } = await fetchLeaderboard(rankSort, account);
+    if (!current()) return;
+    const metrics = [rankSort, ...Object.keys(rankMetrics).filter(key => key !== rankSort)];
+    const stats = entry => metrics.map(key => rankMetrics[key](entry));
+    banner.textContent = me
+      ? `내 순위 ${me.rank}위 / ${fmt(totalPlayers)}명 · ${stats(me).join(' · ')}`
+      : '먼저 배치를 동기화하면 내 순위가 표시돼요.';
+    for (const entry of entries) {
+      const row = node('li');
+      row.classList.toggle('self', entry.isSelf);
+      const [primary, ...secondary] = stats(entry);
+      row.append(node('b', entry.rank), node('span', entry.isSelf ? '나' : entry.userId),
+        node('strong', primary), node('small', [entry.biomeId, ...secondary].join(' · ')));
+      rows.append(row);
+    }
+  } catch (error) {
+    if (!current()) return;
+    banner.textContent = navigator.onLine && (!account || error.status === 401)
+      ? '계정을 다시 연결한 뒤 순위를 새로고침해 주세요.'
+      : '순위를 불러오지 못했어요. 네트워크 연결을 확인해 주세요.';
+    status(banner.textContent);
+  }
+}
+
+for (const key of Object.keys(rankMetrics)) {
+  $('rank-' + key).addEventListener('click', () => {
+    rankSort = key;
+    for (const sort of Object.keys(rankMetrics)) {
+      $('rank-' + sort).setAttribute('aria-pressed', String(sort === key));
+    }
+    loadRanking();
+  });
+}
+$('rank-refresh').addEventListener('click', loadRanking);
 document.addEventListener('panelchange', () => {
+  if (!$('ranking').hidden) loadRanking();
   placing = null;
   moving = null;
   previewCell = null;
@@ -505,6 +558,7 @@ async function sync(feed) {
   const receivedAtMs = Date.now();
   const idleOriginMs = idleClockOrigin(receivedAtMs, performance.now() - started, result.syncedAt, result.syncedAtMs);
   updateCooldown(result.raidCooldownSeconds);
+  recordForms(result.board, result.care?.level);
   syncedRevision = revision;
   totals = result.totals;
   snapshot = { userId, board: result.board, soil: result.soil, care: result.care,
@@ -869,6 +923,7 @@ $('restore-account').addEventListener('click', async () => {
     $('restore-code').value = '';
     $('account-msg').textContent = '';
     $('account-dialog').close();
+    if (!$('ranking').hidden) loadRanking();
     status('계정을 복구했어요 · ' + userId);
   } finally {
     busy = false;
@@ -895,6 +950,7 @@ function connect() {
       if (e.error !== 'INSUFFICIENT_RESOURCES') throw e;
       status(API_ERRORS[e.error]);
     }
+    if (!$('ranking').hidden) loadRanking();
     await loadInbox();
   });
 }

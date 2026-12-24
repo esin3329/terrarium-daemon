@@ -34,6 +34,10 @@ export async function apiRequest(path, data, { token, signal = AbortSignal.timeo
   return result;
 }
 
+export function fetchLeaderboard(sort, token) {
+  return apiRequest(`leaderboard?sort=${encodeURIComponent(sort)}&limit=20`, undefined, { token });
+}
+
 export async function probeAccount(userId, token) {
   const res = await fetch('/api/v1/terrarium', {
     headers: { Authorization: 'Bearer ' + token },
