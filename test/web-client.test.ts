@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/server/app.js';
@@ -152,7 +152,7 @@ describe('installable web client', () => {
     });
     await new Promise<void>(resolve => install({ waitUntil: resolve }));
     const paths = [...creatures, ...Object.keys(effects), ...backgrounds, ...sounds, '/sfx.js', '/pixel-creatures.js'].map(path => '.' + path);
-    paths.push('./habitat.js', './assets/bg/habitat.webp', './climate.js', './assets/bg/moonlit.webp');
+    paths.push('./habitat.js', './assets/bg/habitat.webp', './climate.js', './forest3d.js', './assets/bg/moonlit.webp');
     paths.push('./battle-stage.js', './assets/bg/sun-gate.webp');
     for (const name of ['producer', 'guardian', 'predator', 'decomposer']) {
       paths.push('./assets/creatures/' + name + '.webp');
@@ -173,6 +173,50 @@ describe('installable web client', () => {
     expect(asset('app.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
     expect(asset('pixel-creatures.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
     expect(asset('sfx.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
+  });
+
+  it('keeps the 3D forest self-hosted, lazy and matched to its vendored library', async () => {
+    const modules = readdirSync('public/forest3d').map(file => asset('forest3d/' + file));
+    const vendored = asset('vendor/three.js');
+    const { version } = JSON.parse(readFileSync('node_modules/three/package.json', 'utf8'));
+    expect(vendored.startsWith('/* three.js ' + version + ' ')).toBe(true);
+    const library = await import('../public/vendor/three.js' as string);
+    for (const source of modules) {
+      for (const [, name] of source.matchAll(/\bTHREE\.(\w+)/g)) expect(library, name).toHaveProperty(name);
+      for (const [, from] of source.matchAll(/^import .* from '([^']+)'/gm)) expect(from).toMatch(/^\.{1,2}\//);
+      expect(source).not.toMatch(/\.innerHTML\b|\beval\(|new Function\b/);
+    }
+    // Only a dynamic import may reach the scene, so 2D players never download it.
+    expect(asset('forest3d.js')).toContain("import('./forest3d/scene.js')");
+    for (const file of ['app.js', 'habitat.js', 'forest3d.js']) {
+      expect(asset(file)).not.toMatch(/^import .*(?:forest3d\/|vendor\/)/m);
+    }
+  });
+
+  it('falls back to the 2D habitat when the 3D scene cannot start', async () => {
+    const listeners: Record<string, () => void> = {};
+    vi.stubGlobal('document', {
+      hidden: false,
+      getElementById: () => ({ clientWidth: 800, classList: { contains: () => false } }),
+      addEventListener: (name: string, handler: () => void) => { listeners[name] = handler; },
+    });
+    vi.doMock('../public/forest3d/scene.js', () => ({ createForest: () => { throw new Error('no WebGL'); } }));
+    try {
+      const bridge = await import('../public/forest3d.js' as string);
+      const failed = vi.fn();
+      bridge.initForest3d({ failed });
+      bridge.showForest({ units: [] }, 1);
+      expect(failed).not.toHaveBeenCalled();
+      bridge.setForest3d(true);
+      await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce());
+      // It stays in 2D instead of retrying on every panel change.
+      listeners.panelchange();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(failed).toHaveBeenCalledOnce();
+    } finally {
+      vi.doUnmock('../public/forest3d/scene.js');
+      vi.unstubAllGlobals();
+    }
   });
 
   it('bypasses API, health, cross-origin and non-GET requests before respondWith', () => {
@@ -234,6 +278,7 @@ describe('web static hosting', () => {
         '/shared/battle.js': 'text/javascript', '/shared/units.js': 'text/javascript',
         '/shared/report.js': 'text/javascript',
         '/habitat.js': 'text/javascript', '/assets/bg/habitat.webp': 'image/webp',
+        '/forest3d.js': 'text/javascript', '/forest3d/scene.js': 'text/javascript', '/vendor/three.js': 'text/javascript',
         '/climate.js': 'text/javascript', '/assets/bg/moonlit.webp': 'image/webp',
         '/battle-stage.js': 'text/javascript', '/assets/bg/sun-gate.webp': 'image/webp',
         '/assets/creatures/decomposer.webp': 'image/webp',

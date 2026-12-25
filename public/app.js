@@ -10,6 +10,7 @@ import { battleReport, highlights } from './shared/report.js';
 import { pixelCreature } from './pixel-creatures.js';
 import { forestClimate } from './climate.js';
 import { clearStage, deploy, finishStage, markHit, pauseStage, score, strike } from './battle-stage.js';
+import { cheerCreatures, focusCreature, initForest3d, setForest3d, showForest } from './forest3d.js';
 import { formName, portrait, renderHabitat, renderSoil, selectedRole, showPanel, tierOf } from './habitat.js';
 
 const $ = id => document.getElementById(id);
@@ -263,6 +264,7 @@ const unitAt = i => board.units.find(u => u.y * GRID_COLS + u.x === i);
 function renderBoard() {
   updateForest();
   renderHabitat(board, snapshot?.care?.level);
+  showForest(board, snapshot?.care?.level);
   chooseResident();
   for (const [i, cell] of Array.from($('board').children).entries()) {
     const u = unitAt(i);
@@ -348,10 +350,15 @@ for (const button of document.querySelectorAll('.resident')) {
     const index = e.target === button.children[1] ? 1 : 0;
     chooseResident(group[index]?.id ?? '');
     hud();
+    focusCreature(selectedRole(), $('individual').value);
     $('care').scrollIntoView({ block: 'nearest' });
   });
 }
-$('individual').addEventListener('change', () => { $('care-result').textContent = ''; hud(); });
+$('individual').addEventListener('change', () => {
+  $('care-result').textContent = '';
+  hud();
+  focusCreature(selectedRole(), $('individual').value);
+});
 $('grow').addEventListener('click', () => {
   const unit = careTarget();
   if (!unit || unit.level >= MAX_UNIT_LEVEL) return;
@@ -1007,6 +1014,7 @@ const growthLabels = { young: '새싹 숲', bloom: '꽃피는 숲', ancient: '�
 function celebrateGrowth(role) {
   const habitat = $('habitat');
   if (habitat.classList.contains('still') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  cheerCreatures(role);
   const target = role ? habitat.querySelector('[data-role=' + role + ']') : habitat;
   target.animate([
     { filter: 'brightness(1)' },
@@ -1057,6 +1065,31 @@ motion.addEventListener('click', () => {
 });
 reduced.addEventListener('change', updateMotion);
 updateMotion();
+
+function showDepth(enabled) {
+  $('depth').setAttribute('aria-pressed', String(enabled));
+  setForest3d(enabled);
+}
+initForest3d({
+  pick(role, id) {
+    document.querySelector('.resident[data-role=' + role + ']').click();
+    if (role === 'DECOMPOSER') return;
+    chooseResident(id);
+    hud();
+    focusCreature(role, id);
+  },
+  failed() {
+    $('depth').setAttribute('aria-pressed', 'false');
+    status('3D 숲을 열 수 없어 2D로 보여드려요.');
+  },
+});
+// The 3D scene is a sizeable download, so data saver starts in 2D.
+showDepth(read('forest3d') ? read('forest3d') === 'on' : !navigator.connection?.saveData);
+$('depth').addEventListener('click', () => {
+  const enabled = $('depth').getAttribute('aria-pressed') !== 'true';
+  save('forest3d', enabled ? 'on' : 'off');
+  showDepth(enabled);
+});
 
 function setPixelArt(enabled) {
   document.body.dataset.creatureArt = enabled ? 'pixel' : 'illustration';

@@ -778,3 +778,19 @@ nav button[aria-pressed=true] { background: #123c31; border-color: #97efb0; box-
     34% { translate: -38% 8%; rotate: -7deg }
   }
 }
+/* 3D observation screen. The 2D scene returns for placement and whenever 3D is off. */
+#habitat > canvas { position: absolute; inset: 0; display: none; cursor: grab }
+#habitat > canvas:active { cursor: grabbing }
+#habitat > canvas.over-creature { cursor: pointer }
+#forest-views { display: none }
+#habitat.forest3d:not(.editing) { aspect-ratio: 1.8; background: #0f2a24 }
+#habitat.forest3d:not(.editing) > canvas { display: block }
+#habitat.forest3d:not(.editing) :is(.resident,.weather,.moonlight,.atmosphere,.wildflowers) { display: none }
+#habitat.forest3d:not(.editing) #forest-views {
+  position: absolute; right: 3%; top: 4%; display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: #071c21ce
+}
+#forest-views button { padding: 7px 12px; border: 0 }
+@media (max-width: 680px) {
+  #habitat.forest3d:not(.editing) { aspect-ratio: .95 }
+  #forest-views button { padding: 8px 10px; font-size: 12px }
+}

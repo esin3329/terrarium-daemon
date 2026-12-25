@@ -13,6 +13,7 @@
     "cf:stage": "npm run build && node scripts/cf-stage-assets.mjs",
     "cf:dry-run": "npm run cf:stage && npx --yes wrangler@4.173.1 deploy --dry-run --outdir .wrangler/dry-run",
     "cf:deploy": "npm run build && node scripts/cf-stage-assets.mjs --require-public && npx --yes wrangler@4.173.1 deploy",
+    "vendor:three": "node scripts/vendor-three.mjs",
     "golden": "tsx scripts/export-golden.ts"
   },
   "dependencies": {
@@ -25,6 +26,8 @@
     "@cloudflare/workers-types": "^5.20261214.1",
     "@types/better-sqlite3": "^7.6.11",
     "@types/node": "^22.9.0",
+    "esbuild": "0.28.2",
+    "three": "0.188.0",
     "tsx": "^4.19.2",
     "typescript": "^5.6.3",
     "vitest": "^2.1.5"
