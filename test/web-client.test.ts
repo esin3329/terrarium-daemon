@@ -36,7 +36,7 @@ const precacheShell = [
   './battle-stage.js', './climate.js', './pixel-creatures.js', './sfx.js',
   './manifest.webmanifest', './favicon.svg',
   './icons/icon-192.png', './icons/apple-touch-icon.png',
-  './shared/battle.js', './shared/units.js', './shared/report.js',
+  './shared/battle.js', './shared/units.js', './shared/report.js', './shared/biomes.js',
   './assets/bg/habitat.webp',
   './assets/creatures/producer.webp', './assets/creatures/predator.webp',
   './assets/creatures/guardian.webp', './assets/creatures/decomposer.webp',
@@ -232,14 +232,7 @@ describe('installable web client', () => {
     }
   });
 
-  it('keeps the install-time precache payload under 1.3 MiB of on-disk bytes', () => {
-    const files = precacheShell.filter(path => path !== './' && !path.startsWith('./shared/'));
-    const bytes = files.reduce((total, path) => total + statSync('public/' + path.slice(2)).size, 0);
-    expect(files.length).toBeGreaterThan(20);
-    expect(bytes).toBeLessThan(1.3 * 1024 * 1024);
-  });
-
-  it('caches a deferred heavy asset on demand into the v33 cache', async () => {
+  it('caches a deferred heavy asset on demand into the v34 cache', async () => {
     const origin = 'https://example.test';
     const events: Record<string, (event: unknown) => void> = {};
     // Node's `new Response()` reports type 'default'; a real basic fetch reports 'basic'.
@@ -258,7 +251,7 @@ describe('installable web client', () => {
       respondWith: (promise: Promise<unknown>) => { served = promise; },
     });
     await expect(served).resolves.toBe(cacheable);
-    expect(open).toHaveBeenCalledWith('terrarium-daemon-v33');
+    expect(open).toHaveBeenCalledWith('terrarium-daemon-v34');
     expect(put).toHaveBeenCalledOnce();
     const [[cachedRequest, cachedResponse]] = put.mock.calls;
     expect(cachedResponse).toBe(cacheable);
@@ -282,6 +275,7 @@ describe('installable web client', () => {
 
   it('keeps scripts and styles external under the static host CSP', () => {
     const html = asset('index.html');
+    expect(html).toContain('<select id="biome">');
     expect(html).not.toMatch(/<style\b|\s(?:on[\w-]+|style)\s*=/i);
     expect(html.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi))
       .toEqual(['<script type="module" src="app.js"></script>']);
@@ -339,6 +333,14 @@ describe('web static hosting', () => {
     execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'tsconfig.build.json']);
   }, 30000);
 
+  it('keeps the complete precache including compiled modules under 1.3 MiB', () => {
+    const bytes = precacheShell.reduce((total, path) => {
+      const root = path.startsWith('./shared/') ? 'dist/' : 'public/';
+      return total + statSync(root + (path === './' ? 'index.html' : path.slice(2))).size;
+    }, 0);
+    expect(bytes).toBeLessThan(1.3 * 1024 * 1024);
+  });
+
   it('serves the shell and shared engine with browser MIME types and confines paths', async () => {
     const db = new TerrariumDb(':memory:');
     try {
@@ -348,7 +350,7 @@ describe('web static hosting', () => {
         '/api.js': 'text/javascript', '/goals.js': 'text/javascript', '/replay.js': 'text/javascript',
         '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript',
         '/shared/battle.js': 'text/javascript', '/shared/units.js': 'text/javascript',
-        '/shared/report.js': 'text/javascript',
+        '/shared/report.js': 'text/javascript', '/shared/biomes.js': 'text/javascript',
         '/habitat.js': 'text/javascript', '/assets/bg/habitat.webp': 'image/webp',
         '/climate.js': 'text/javascript', '/assets/bg/moonlit.webp': 'image/webp',
         '/battle-stage.js': 'text/javascript', '/assets/bg/sun-gate.webp': 'image/webp',

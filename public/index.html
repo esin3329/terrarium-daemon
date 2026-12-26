@@ -64,6 +64,7 @@
         <button id="motion" aria-pressed="true">생태계 움직임</button>
         <button id="backup" type="button">계정 백업·복구</button>
         <div class="climate-controls">
+          <label>바이옴 <select id="biome"></select></label>
           <label>빛 <select id="light">
             <option value="auto">기기 시각</option><option value="day">낮</option>
             <option value="dusk">노을</option><option value="night">밤</option>
@@ -78,7 +79,7 @@
     </details>
   </header>
   <div class="layout">
-    <section id="observe" aria-label="이끼 숲 생태계">
+    <section id="observe" aria-label="이끼 동굴 생태계">
     <div id="editor" hidden>
       <div class="line heading"><h2><svg><use href="#leaf"/></svg>전투 배치</h2><div class="line editor-actions"><button id="pixel-art" type="button" aria-pressed="true">픽셀 아트</button><button id="reset">초기 배치</button><button id="finish-edit">관찰로</button></div></div>
       <div id="tools" class="line">
@@ -162,7 +163,7 @@
       <ol id="rank-rows"></ol>
     </section>
     <section id="codex" hidden>
-      <h2>이끼 숲 도감</h2>
+      <h2 id="codex-title">이끼 동굴 도감</h2>
       <p id="forest-growth"></p>
       <p>생산자 → 소비자(초식·육식) → 분해자 → 생산자. 사냥을 해도 내 생물은 사라지지 않아요.</p>
       <h3 id="balance"></h3>

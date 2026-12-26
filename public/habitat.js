@@ -1,5 +1,6 @@
 import { advanceSoil, compostLimit, forestBalance, STABLE_AT, litterRates, nutrientRate, SOIL_LIMIT, SOIL_SCALE } from './shared/battle.js';
 import { readPref, savePref } from './api.js';
+import { getBiome } from './shared/biomes.js';
 
 const byId = id => document.getElementById(id);
 const panels = document.querySelectorAll('.layout > section');
@@ -160,6 +161,7 @@ export function recordForms(board, colonyLevel = 1) {
 }
 
 export function renderHabitat(board, colonyLevel = 1) {
+  byId('codex-title').textContent = getBiome(board.biomeId).name + ' 도감';
   recordForms(board, colonyLevel);
   const nutrients = nutrientRate(board);
   const chain = forestBalance(board, colonyLevel);
