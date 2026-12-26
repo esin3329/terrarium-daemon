@@ -17,7 +17,7 @@
     "golden": "tsx scripts/export-golden.ts"
   },
   "dependencies": {
-    "@hono/node-server": "^1.13.7",
+    "@hono/node-server": "^2.2.0",
     "better-sqlite3": "^12.11.1",
     "hono": "^4.6.10",
     "zod": "^4.6.7"
