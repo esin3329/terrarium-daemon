@@ -1,0 +1,71 @@
+name: Deploy Cloudflare
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        type: boolean
+        default: false
+        description: 'Run dry-run build and staging without deploying'
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # Pre-deploy verification: never ship from a red build.
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run typecheck:cf
+      - run: npm test
+      - run: npm run build
+
+      - name: Cloudflare dry-run
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+        run: npm run cf:dry-run
+
+      - name: Check deploy credentials
+        if: github.event_name != 'workflow_dispatch' || !inputs.dry_run
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN is not set. Add it under GitHub repository settings > Secrets and variables > Actions > Repository secrets (optional: CLOUDFLARE_ACCOUNT_ID)."
+            exit 1
+          fi
+
+      - name: Deploy to Cloudflare Workers
+        if: github.event_name != 'workflow_dispatch' || !inputs.dry_run
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run cf:deploy
+
+      - name: Health check
+        if: github.event_name != 'workflow_dispatch' || !inputs.dry_run
+        env:
+          HEALTH_URL: ${{ vars.DEPLOY_HEALTH_URL || 'https://terrarium-daemon.qlqlf2226.workers.dev/health' }}
+        run: |
+          body=$(curl -fsS --retry 3 --retry-delay 5 --retry-all-errors "$HEALTH_URL") || {
+            echo "::error::Health check request failed for $HEALTH_URL"
+            exit 1
+          }
+          echo "$body"
+          if ! printf '%s' "$body" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true'; then
+            echo "::error::Health check for $HEALTH_URL did not report ok:true"
+            exit 1
+          fi
