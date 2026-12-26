@@ -33,6 +33,7 @@ const sounds = ['place', 'upgrade', 'attack', 'reflect', 'win', 'loss', 'claim']
 const precacheShell = [
   './', './index.html', './style.css', './app.js',
   './api.js', './goals.js', './replay.js', './habitat.js',
+  './forest3d.js',
   './battle-stage.js', './climate.js', './pixel-creatures.js', './sfx.js',
   './manifest.webmanifest', './favicon.svg',
   './icons/icon-192.png', './icons/apple-touch-icon.png',
@@ -55,6 +56,7 @@ const deferredAssets = [
   './assets/fx/fx_slash.png', './assets/fx/fx_reflect.png',
   './icons/icon-512.png', './icons/icon-maskable-512.png',
   './og-image.jpg', './screenshots/desktop-wide.png', './screenshots/mobile-narrow.png',
+  './forest3d/scene.js', './forest3d/world.js', './forest3d/creatures.js', './vendor/three.js',
 ];
 
 function jpegDimensions(jpeg: Buffer) {
@@ -232,7 +234,7 @@ describe('installable web client', () => {
     }
   });
 
-  it('caches a deferred heavy asset on demand into the v34 cache', async () => {
+  it('caches a deferred heavy asset on demand into the v35 cache', async () => {
     const origin = 'https://example.test';
     const events: Record<string, (event: unknown) => void> = {};
     // Node's `new Response()` reports type 'default'; a real basic fetch reports 'basic'.
@@ -251,7 +253,7 @@ describe('installable web client', () => {
       respondWith: (promise: Promise<unknown>) => { served = promise; },
     });
     await expect(served).resolves.toBe(cacheable);
-    expect(open).toHaveBeenCalledWith('terrarium-daemon-v34');
+    expect(open).toHaveBeenCalledWith('terrarium-daemon-v35');
     expect(put).toHaveBeenCalledOnce();
     const [[cachedRequest, cachedResponse]] = put.mock.calls;
     expect(cachedResponse).toBe(cacheable);
@@ -281,6 +283,50 @@ describe('installable web client', () => {
       .toEqual(['<script type="module" src="app.js"></script>']);
     for (const script of readdirSync('public').filter(file => file.endsWith('.js'))) {
       expect(asset(script), script).not.toMatch(/\.style\s*\.|\.innerHTML\b|\.onclick\s*=(?!=)|<style\b|\s(?:on[\w-]+|style)\s*=(?!=)/i);
+    }
+  });
+
+  it('keeps the 3D forest self-hosted, lazy and matched to its vendored library', async () => {
+    const modules = readdirSync('public/forest3d').map(file => asset('forest3d/' + file));
+    const vendored = asset('vendor/three.js');
+    const { version } = JSON.parse(readFileSync('node_modules/three/package.json', 'utf8'));
+    expect(vendored.startsWith('/* three.js ' + version + ' ')).toBe(true);
+    const library = await import('../public/vendor/three.js' as string);
+    for (const source of modules) {
+      for (const [, name] of source.matchAll(/\bTHREE\.(\w+)/g)) expect(library, name).toHaveProperty(name);
+      for (const [, from] of source.matchAll(/^import .* from '([^']+)'/gm)) expect(from).toMatch(/^\.{1,2}\//);
+      expect(source).not.toMatch(/\.innerHTML\b|\beval\(|new Function\b/);
+    }
+    // Only a dynamic import may reach the scene, so 2D players never download it.
+    expect(asset('forest3d.js')).toContain("import('./forest3d/scene.js')");
+    for (const file of ['app.js', 'habitat.js', 'forest3d.js']) {
+      expect(asset(file)).not.toMatch(/^import .*(?:forest3d\/|vendor\/)/m);
+    }
+  });
+
+  it('falls back to the 2D habitat when the 3D scene cannot start', async () => {
+    const listeners: Record<string, () => void> = {};
+    vi.stubGlobal('document', {
+      hidden: false,
+      getElementById: () => ({ clientWidth: 800, classList: { contains: () => false } }),
+      addEventListener: (name: string, handler: () => void) => { listeners[name] = handler; },
+    });
+    vi.doMock('../public/forest3d/scene.js', () => ({ createForest: () => { throw new Error('no WebGL'); } }));
+    try {
+      const bridge = await import('../public/forest3d.js' as string);
+      const failed = vi.fn();
+      bridge.initForest3d({ failed });
+      bridge.showForest({ units: [] }, 1);
+      expect(failed).not.toHaveBeenCalled();
+      bridge.setForest3d(true);
+      await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce());
+      // It stays in 2D instead of retrying on every panel change.
+      listeners.panelchange();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(failed).toHaveBeenCalledOnce();
+    } finally {
+      vi.doUnmock('../public/forest3d/scene.js');
+      vi.unstubAllGlobals();
     }
   });
 
@@ -352,6 +398,7 @@ describe('web static hosting', () => {
         '/shared/battle.js': 'text/javascript', '/shared/units.js': 'text/javascript',
         '/shared/report.js': 'text/javascript', '/shared/biomes.js': 'text/javascript',
         '/habitat.js': 'text/javascript', '/assets/bg/habitat.webp': 'image/webp',
+        '/forest3d.js': 'text/javascript', '/forest3d/scene.js': 'text/javascript', '/vendor/three.js': 'text/javascript',
         '/climate.js': 'text/javascript', '/assets/bg/moonlit.webp': 'image/webp',
         '/battle-stage.js': 'text/javascript', '/assets/bg/sun-gate.webp': 'image/webp',
         '/assets/creatures/decomposer.webp': 'image/webp',
