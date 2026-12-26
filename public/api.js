@@ -57,4 +57,6 @@ export const API_ERRORS = {
   INSUFFICIENT_RESOURCES: '자원이 부족해요. 유닛 수나 레벨을 낮춰 주세요.',
   RATE_LIMITED: '요청이 많아요. 잠시 후 다시 시도해 주세요.',
   INVALID_BOARD: '배치를 확인해 주세요.',
+  INVALID_NICKNAME: '닉네임은 한글·영문·숫자 2~12자로 정해 주세요. 운영자를 연상시키는 이름은 쓸 수 없어요.',
+  NICKNAME_TAKEN: '이미 사용 중인 닉네임이에요.',
 };

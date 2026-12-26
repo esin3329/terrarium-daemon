@@ -63,7 +63,7 @@
         <button id="sync"><svg><use href="#refresh"/></svg>동기화</button>
         <button id="depth" aria-pressed="false">3D 숲</button>
         <button id="motion" aria-pressed="true">생태계 움직임</button>
-        <button id="backup" type="button">계정 백업·복구</button>
+        <button id="backup" type="button">계정 · 닉네임과 백업</button>
         <div class="climate-controls">
           <label>바이옴 <select id="biome"></select></label>
           <label>빛 <select id="light">
@@ -268,7 +268,12 @@
 </dialog>
 <dialog id="hint"><h2>테라리움 데몬 설치</h2><p>iPhone 또는 iPad에서는 Safari의 공유 메뉴에서 ‘홈 화면에 추가’를 선택하세요.</p><p>다른 브라우저에서는 메뉴에서 ‘앱 설치’ 또는 ‘홈 화면에 추가’를 찾아보세요.</p><form method="dialog"><button>닫기</button></form></dialog>
 <dialog id="account-dialog" aria-labelledby="account-title">
-  <h2 id="account-title">계정 백업 및 복구</h2>
+  <h2 id="account-title">내 계정 · <span id="account-name">게스트</span></h2>
+  <label for="nickname">닉네임</label>
+  <div class="line account-row">
+    <input id="nickname" type="text" maxlength="12" autocomplete="nickname" placeholder="한글·영문·숫자 2~12자">
+    <button id="nickname-save" type="button">저장</button>
+  </div>
   <label for="backup-code">현재 계정 백업 코드</label>
   <div class="line account-row">
     <input id="backup-code" type="text" readonly aria-label="계정 백업 코드">
@@ -280,7 +285,12 @@
     <input id="restore-code" type="password" autocomplete="off" placeholder="td1:player-...:..." aria-label="복구 코드 입력">
     <button id="restore-account" type="button">계정 불러오기</button>
   </div>
+  <details><summary>계정 삭제</summary>
+    <small>테라리움과 기록이 모두 지워지며 되돌릴 수 없어요.</small>
+    <button id="delete-account" type="button" class="warning">내 계정 삭제</button>
+  </details>
   <p id="account-msg" role="status"></p>
+  <p><a href="privacy.html">개인정보 안내와 이용 규칙</a></p>
   <form method="dialog"><button>닫기</button></form>
 </dialog>
 </body>

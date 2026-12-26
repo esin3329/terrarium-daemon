@@ -116,7 +116,7 @@ export function createReplay({ $, node, names, drawCell, getUserId, updateReward
     $('turn').textContent = '준비';
     $('pause').disabled = false;
     const log = $('log');
-    log.replaceChildren(node('div', `${battle.attackerId} → ${battle.defenderId}`));
+    log.replaceChildren(node('div', `${battle.attackerName ?? battle.attackerId} → ${battle.defenderName ?? battle.defenderId}`));
     const steps = outcome.log;
     $('timeline').max = steps.length;
     $('skip').disabled = $('again').disabled = false;

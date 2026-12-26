@@ -837,3 +837,13 @@ nav button[aria-pressed=true] { background: #123c31; border-color: #97efb0; box-
 #account-msg { min-height: 1.5em; margin: 12px 0 8px; font-size: 13px; color: #b7e8c4 }
 #account-msg:empty { margin: 8px 0 }
 #account-dialog form button { width: 100%; margin-top: 4px }
+#account-dialog { max-height: 88dvh; overflow-y: auto }
+#account-dialog details { margin-top: 16px }
+#account-dialog summary { cursor: pointer; font-size: 13px }
+#delete-account { margin-top: 8px }
+#account-dialog a, .document a { color: var(--green) }
+
+/* Privacy page */
+.document { max-width: 680px; margin: 0 auto; padding: 24px 18px 48px; line-height: 1.7 }
+.document h1 { font-size: 22px }
+.document h2 { font-size: 16px; margin-top: 28px }

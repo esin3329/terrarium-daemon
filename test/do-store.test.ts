@@ -354,3 +354,14 @@ it('serves read-only Node assets and rejects traversal, escaping links and reser
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it('stores nicknames and deletes accounts on the Durable Object adapter', () => {
+  expect(db.createUser('mover', 'hash-1', now)).toBe(true);
+  db.syncSnapshot('mover', createStarterBoard(), 100, now);
+  expect(db.setNickname('mover', 'Moss')).toBe(true);
+  expect(db.getLeaderboard({ userId: 'mover' }).me?.name).toBe('Moss');
+  db.deleteAccount('mover');
+  expect(db.findUserIdByTokenHash('hash-1')).toBeUndefined();
+  expect(db.getSnapshot('mover')).toBeUndefined();
+  expect(db.getProfile('mover').nickname).toBeNull();
+});

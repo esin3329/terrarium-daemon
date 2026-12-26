@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import * as z from 'zod';
@@ -46,7 +47,32 @@ const ClaimSchema = z.object({ battleId: z.guid({ error: ({ input }) => {
   return `Expected string, received ${input === null ? 'null' : Array.isArray(input) ? 'array' : typeof input}`;
 } }) });
 
+const NicknameSchema = z.object({ nickname: z.string().max(64) });
+const DeleteSchema = z.object({ confirm: z.literal('DELETE') });
+
 const DEFENSE_REPORT_WINDOW_SEC = 24 * 60 * 60;
+const MAX_BODY_BYTES = 16 * 1024;
+// Creating accounts needs no credentials, so each address gets a stricter budget.
+const GUEST_LIMIT = { windowSec: 3600, maxRequests: 30 };
+const RESERVED_NICKNAME = /운영자|운영진|관리자|admin|official|숲지기봇|탈퇴한플레이어/i;
+
+// Cloudflare serves static files without this app; scripts/cf-stage-assets.mjs repeats the policy there.
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+    "connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; " +
+    "frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+
+function parseNickname(input: string): string | null {
+  const name = input.normalize('NFC').trim().replace(/\s+/g, ' ');
+  if (!/^[가-힣a-zA-Z0-9 _-]{2,12}$/.test(name)) return null;
+  const letters = name.replace(/[ _-]/g, '');
+  return letters.length < 2 || RESERVED_NICKNAME.test(letters) ? null : name;
+}
 
 export interface AppDeps {
   db: TerrariumStore;
@@ -126,11 +152,13 @@ function slidingWindow({ windowSec, maxRequests }: Exclude<AppDeps['rateLimit'],
   };
 }
 
-function toReplay(b: BattleRow) {
+function toReplay(b: BattleRow, db: TerrariumStore) {
   return {
     battleId: b.battle_id,
     attackerId: b.attacker_id,
     defenderId: b.defender_id,
+    attackerName: db.getProfile(b.attacker_id).name,
+    defenderName: db.getProfile(b.defender_id).name,
     rngSeed: b.rng_seed,
     winnerSide: b.winner_side,
     reward: { biomass: b.reward_biomass, spores: b.reward_spores },
@@ -156,8 +184,13 @@ export function createApp({
   const seed = newSeed ?? (() => crypto.randomInt(1, 2_147_483_647));
   const app = new Hono<{ Variables: { userId: string } }>();
   const limit = rateLimit && slidingWindow(rateLimit);
+  const guestLimit = rateLimit && slidingWindow(GUEST_LIMIT);
   const origins = (typeof corsOrigin === 'string' ? corsOrigin.split(',') : corsOrigin ?? [])
     .map((value) => value.trim()).filter(Boolean);
+  app.use('*', async (c, next) => {
+    await next();
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.res.headers.set(name, value);
+  });
   if (origins.length) {
     const middleware = cors({
       origin: origins.includes('*') ? '*' : origins,
@@ -186,6 +219,11 @@ export function createApp({
     return c.json({ ok: true, service: 'terrarium-daemon-server', engineVersion: ENGINE_VERSION, db: db.driver, time: now() });
   });
 
+  app.use('/api/*', bodyLimit({
+    maxSize: MAX_BODY_BYTES,
+    onError: (c) => c.json({ error: 'PAYLOAD_TOO_LARGE' }, 413),
+  }));
+
   app.use('/api/v1/*', async (c, next) => {
     const guest = c.req.method === 'POST' && c.req.path === '/api/v1/auth/guest';
     const token = guest ? null : extractBearerToken(c.req.header('authorization'));
@@ -194,8 +232,8 @@ export function createApp({
       ? db.findUserIdByTokenHash(hashToken(token))
       : undefined;
     // Valid sessions never consume or depend on the shared guest/failed-auth quota.
-    const retryAfterSeconds = limit && limit(
-      authUserId ? 'user:' + authUserId : 'ip:' + clientIp(c, trustProxy, trustCloudflare), now());
+    const key = authUserId ? 'user:' + authUserId : 'ip:' + clientIp(c, trustProxy, trustCloudflare);
+    const retryAfterSeconds = (limit && limit(key, now())) || (guest && guestLimit && guestLimit(key, now()));
     if (retryAfterSeconds) {
       c.header('Retry-After', String(retryAfterSeconds));
       return c.json({ error: 'RATE_LIMITED', retryAfterSeconds }, 429);
@@ -211,6 +249,23 @@ export function createApp({
     const token = generateToken();
     if (!db.createUser(userId, hashToken(token), now())) return c.json({ error: 'USER_ALREADY_EXISTS' }, 409);
     return c.json({ ok: true, userId, token }, 201);
+  });
+
+  app.get('/api/v1/account', (c) => c.json({ ok: true, ...db.getProfile(c.get('userId')) }));
+
+  app.post('/api/v1/account/nickname', async (c) => {
+    const userId = c.get('userId');
+    const nickname = parseNickname((await readJson(c.req, NicknameSchema, { owner: userId })).nickname);
+    if (!nickname) return c.json({ error: 'INVALID_NICKNAME' }, 400);
+    if (!db.setNickname(userId, nickname)) return c.json({ error: 'NICKNAME_TAKEN' }, 409);
+    return c.json({ ok: true, ...db.getProfile(userId) });
+  });
+
+  app.post('/api/v1/account/delete', async (c) => {
+    const userId = c.get('userId');
+    await readJson(c.req, DeleteSchema, { owner: userId });
+    db.deleteAccount(userId);
+    return c.json({ ok: true });
   });
 
   app.get('/api/v1/terrarium', (c) => {
@@ -308,9 +363,9 @@ export function createApp({
     if (parsed.data !== userId) return c.json({ error: 'FORBIDDEN' }, 403);
     return c.json({
       userId,
-      unclaimedBattles: db.getUnclaimedRewards(userId).map(toReplay),
+      unclaimedBattles: db.getUnclaimedRewards(userId).map((b) => toReplay(b, db)),
       progress: db.getProgress(userId, now()),
-      defenseReports: db.getRecentDefenses(userId, now() - DEFENSE_REPORT_WINDOW_SEC).map(toReplay),
+      defenseReports: db.getRecentDefenses(userId, now() - DEFENSE_REPORT_WINDOW_SEC).map((b) => toReplay(b, db)),
     });
   });
 
