@@ -1,0 +1,3 @@
+*.snap text eol=lf
+*.sh text eol=lf
+client-unity/TerrariumDaemon/Tests/EditMode/battle-golden.json text eol=lf
