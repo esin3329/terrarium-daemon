@@ -6,7 +6,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/server/app.js';
 import { generateToken, hashToken } from '../src/server/auth.js';
 import { TerrariumDb } from '../src/server/db.js';
-import { AUTO_RAID_INTERVAL_SEC, runAutoRaidTick, startBackgroundJobs } from '../src/server/scheduler.js';
+import {
+  AUTO_RAID_ACTIVE_WINDOW_SEC, AUTO_RAID_INTERVAL_SEC, runAutoRaidTick, startBackgroundJobs,
+} from '../src/server/scheduler.js';
 import { computePowerRating, resolveAsyncBattle, validateBoard } from '../src/shared/battle.js';
 import { createStarterBoard, hydrateBoard } from '../src/shared/units.js';
 
@@ -39,6 +41,34 @@ it('fires once per six hours, rechecks stale eligibility and excludes bots', () 
   expect(tick(due + 21600 - 1).executed).toBe(0);
   expect(tick(due + 21600).executed).toBe(1);
   expect(db.getUnclaimedRewards('alice')).toHaveLength(2);
+});
+
+it('caps automatic raids for players inactive past the 14-day activity window', () => {
+  db.seedBotSnapshots(start);
+  db.syncSnapshot('bob', board, power, start - 1);
+  // alice already has a stale auto raid, so only the activity window decides her fate;
+  // bob never auto-raided, so his last sync is the interval baseline.
+  db.db.prepare("UPDATE terrarium_snapshots SET last_auto_raid_at = ? WHERE user_id = 'alice'").run(start);
+  const edge = start + AUTO_RAID_ACTIVE_WINDOW_SEC;
+  expect(edge).toBe(start + 14 * 86400);
+
+  // Exactly fourteen days: still inside the window and polled; bob is one second past it already.
+  expect(db.getAutoRaidEligibleUserIds(edge, AUTO_RAID_INTERVAL_SEC)).toEqual(['alice']);
+  expect(tick(edge)).toEqual({ checked: 1, executed: 1, skippedNoOpponent: 0 });
+  // One second later the window closes for both.
+  expect(tick(edge + 1)).toEqual({ checked: 0, executed: 0, skippedNoOpponent: 0 });
+
+  // Direct execution bypasses the list query, so the window is enforced atomically too.
+  const resolve = vi.fn(() => resolveAsyncBattle(board, board, 7));
+  expect(db.executeAutoRaid('bob', edge, AUTO_RAID_INTERVAL_SEC, resolve)).toEqual({ status: 'ineligible' });
+  expect(resolve).not.toHaveBeenCalled();
+
+  // A fresh sync re-opens the window and the normal six-hour interval resumes from it.
+  const resumed = edge + 1;
+  db.syncSnapshot('bob', board, power, resumed);
+  expect(tick(resumed + AUTO_RAID_INTERVAL_SEC - 1)).toEqual({ checked: 0, executed: 0, skippedNoOpponent: 0 });
+  expect(tick(resumed + AUTO_RAID_INTERVAL_SEC)).toEqual({ checked: 1, executed: 1, skippedNoOpponent: 0 });
+  expect(db.getUnclaimedRewards('bob')).toHaveLength(1);
 });
 
 it('retries unmatched users and delivers one replay without changing manual cooldown or defender state', async () => {

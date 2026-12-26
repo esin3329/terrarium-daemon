@@ -42,6 +42,48 @@ const post = (path: string, body: unknown, id = 'alice') =>
     body: JSON.stringify(body),
   });
 
+describe('GET /api/v1/leaderboard', () => {
+  const path = '/api/v1/leaderboard';
+  const get = async (query: string, id = 'alice') =>
+    (await app.request(path + '?' + query, { headers: auth(id) })).json();
+
+  it('requires authentication and ranks synced humans before pagination', async () => {
+    expect((await app.request(path)).status).toBe(401);
+    db.seedBotSnapshots(clock);
+    db.syncSnapshot('alice', boardA, 100, clock);
+    db.syncSnapshot('bob', createStarterBoard(), 105, clock);
+    db.syncSnapshot('titan', boardA, 110, clock);
+    db.executeRaid('alice', clock, 0, (a, b) => ({ ...resolveAsyncBattle(a, b, 1), winnerSide: 'ATTACKER' }));
+    const result = await get('sort=invalid&limit=1');
+    expect(result).toMatchObject({
+      ok: true, sort: 'power', totalPlayers: 3,
+      entries: [{ rank: 1, userId: 'titan', isSelf: false, wins: 0 }],
+      me: { rank: 3, userId: 'alice', isSelf: true, wins: 1, colonyLevel: 1, totalLevels: 8 },
+    });
+    expect((await get('sort=stability')).entries[0]).toMatchObject({ userId: 'bob', stabilityScore: 100 });
+    expect((await get('sort=wins')).entries[0]).toEqual({ ...result.me, rank: 1 });
+    expect((await get('', 'ghost')).me).toBeNull();
+  });
+
+  it('breaks ties by stability, wins, sync time and finally ascending ID', async () => {
+    for (const id of ['bob', 'alice', 'ghost', 'titan']) {
+      db.syncSnapshot(id, id === 'titan' ? createStarterBoard() : boardA, 100, clock);
+    }
+    db.syncSnapshot('ghost', boardA, 100, clock + 1);
+    const ids = async () => (await get('sort=power')).entries.map((row: { userId: string }) => row.userId);
+    expect(await ids()).toEqual(['titan', 'ghost', 'alice', 'bob']);
+    db.executeRaid('bob', clock, 0, (a, b) => ({ ...resolveAsyncBattle(a, b, 1), winnerSide: 'ATTACKER' }));
+    expect(await ids()).toEqual(['titan', 'bob', 'ghost', 'alice']);
+  });
+
+  it('defaults invalid limits and bounds integer page sizes', async () => {
+    for (let i = 0; i < 51; i++) db.syncSnapshot('player' + i, boardA, 100, clock);
+    for (const [input, count] of [['oops', 20], ['', 20], ['0', 1], ['2.9', 2], ['999', 50]] as const) {
+      expect((await get('limit=' + input)).entries).toHaveLength(count);
+    }
+  });
+});
+
 describe('feeding and evolution', () => {
   it('atomically spends soil once and rejects invalid targets without saving edits', async () => {
     const board = createStarterBoard();
@@ -122,6 +164,67 @@ it('widens matchmaking for a 23% gap only when no close opponent exists', async 
   await post(sync, { board: boardB }, 'ghost');
   clock += 30;
   expect((await (await post(raidPath, {})).json()).defenderId).toBe('ghost');
+});
+
+describe('GET /api/v1/terrarium', () => {
+  const path = '/api/v1/terrarium';
+
+  it('returns 401 when unauthenticated or given an invalid token', async () => {
+    const headerCases: HeadersInit[] = [{}, { authorization: 'Bearer bogus' }, { authorization: 'Bearer ' + 'a'.repeat(43) }];
+    for (const headers of headerCases) {
+      const res = await app.request(path, { headers });
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: 'UNAUTHORIZED' });
+    }
+  });
+
+  it('returns starter state with hasSnapshot false before first sync without creating a snapshot', async () => {
+    const res = await app.request(path, { headers: auth('alice') });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: true,
+      userId: 'alice',
+      hasSnapshot: false,
+      totals: STARTER_BUDGET,
+      syncedAt: 0,
+      syncedAtMs: clock * 1000,
+      progress: db.getProgress('alice', clock),
+      raidCooldownSeconds: 0,
+    });
+    expect(db.getSnapshot('alice')).toBeUndefined();
+  });
+
+  it('returns authoritative synced state without mutating DB or advancing last_synced_at', async () => {
+    const starter = createStarterBoard();
+    await post(sync, { board: starter });
+    await post(sync, { board: boardB }, 'bob');
+    clock += 120;
+    const synced = await (await post(sync, { board: starter, feed: { role: 'DECOMPOSER', revision: 0 } })).json();
+    const raid = await post(raidPath, {});
+    expect(raid.status).toBe(200);
+    const syncedAt = synced.syncedAt;
+    clock += 5;
+    const before = db.getAccountState('alice');
+
+    const res = await app.request(path, { headers: auth('alice') });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: true,
+      userId: 'alice',
+      hasSnapshot: true,
+      board: hydrateBoard(starter),
+      powerRating: computePowerRating(hydrateBoard(starter)),
+      soil: synced.soil,
+      care: { revision: 1, level: 2 },
+      totals: synced.totals,
+      syncedAt,
+      syncedAtMs: clock * 1000,
+      progress: db.getProgress('alice', clock),
+      raidCooldownSeconds: 25,
+    });
+    expect(db.getAccountState('alice')).toEqual(before);
+    expect(db.getSnapshot('alice')!.last_synced_at).toBe(syncedAt);
+  });
 });
 
 describe('POST /api/v1/terrarium/sync', () => {

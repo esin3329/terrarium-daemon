@@ -358,6 +358,20 @@ dialog::backdrop { background: #030806bd }
 #habitat[data-light=dusk] .atmosphere { background: linear-gradient(#ff793987,#ff985346 44%,transparent 65%); mix-blend-mode: hard-light }
 .atmosphere { overflow: hidden; clip-path: polygon(0 0,100% 0,100% 51%,60% 58%,0 49%) }
 .atmosphere::before,.atmosphere::after { content: ''; position: absolute; inset: -20% }
+body[data-biome="amber-marsh"] #habitat { border-color: #efbc71 }
+body[data-biome="amber-marsh"] .atmosphere {
+  backdrop-filter: sepia(.55) saturate(1.4);
+  background: linear-gradient(165deg,#ffcb5e66,#bb591838 40%,transparent 64%)
+}
+body[data-biome="titan-grove"] #habitat {
+  border-color: #80cba4;
+  box-shadow: 0 0 26px #f7d27338, inset 0 0 46px #00392dc9
+}
+body[data-biome="titan-grove"] .atmosphere {
+  backdrop-filter: saturate(1.3);
+  background: radial-gradient(ellipse at 60% 18%,#fff5afad, #eabe543d 16%, transparent 35%),
+    linear-gradient(#00393299,#00654947 38%,transparent 60%)
+}
 #habitat[data-sky=rain] .atmosphere::before { background: #15305355 }
 #habitat[data-sky=rain] .atmosphere::after {
   background-image: repeating-linear-gradient(102deg,transparent 0 31px,#d9faff9c 31px 32px,transparent 32px 63px);
@@ -565,6 +579,20 @@ nav svg { width: 1.42em; height: 1.42em }
 nav button[aria-pressed=true] { background: #123c31; border-color: #97efb0; box-shadow: inset 0 0 14px #39ff862d }
 #raid { color: #ffbf82; background: linear-gradient(#552c1f,#341d17); border-color: #d8804e }
 #inbox.unread::after { content: ''; width: 7px; height: 7px; background: #ffc265; border-radius: 50% }
+#codex-progress, .tiers, .rank-tabs { display: flex; align-items: center; gap: 8px; margin-top: 12px }
+#codex-progress { margin-bottom: 16px; color: #aeeba1 }
+#codex-bar { flex: 1; min-width: 0; accent-color: #97efb0 }
+.tiers span { padding: 4px 8px; border: 1px dashed #557568; color: #abc3b7; border-radius: 20px; font-size: 13px }
+.tiers .found, .rank-tabs [aria-pressed=true], #rank-me, #rank-rows .self {
+  background: #123c31; color: #bcf7c7; border: 1px solid #65a981
+}
+.rank-tabs button { flex: 1 }
+#rank-me, #rank-rows li { padding: 12px; border-radius: 12px }
+#rank-rows { padding: 0; display: grid; gap: 6px; list-style: none }
+#rank-rows li { display: grid; grid-template-columns: 3ch 1fr auto; gap: 4px 10px; background: #081c16 }
+#rank-rows span { overflow-wrap: anywhere }
+#rank-rows strong { color: #ffdf98 }
+#rank-rows small { grid-column: 2 / -1; color: #bfcec0; overflow-wrap: anywhere }
 #species { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
 #species article { border-radius: 12px; padding: 16px; background: #081c16 }
 #species img { float: left; width: 25%; height: 56px; object-fit: contain; margin-right: 14px }
@@ -794,3 +822,18 @@ nav button[aria-pressed=true] { background: #123c31; border-color: #97efb0; box-
   #habitat.forest3d:not(.editing) { aspect-ratio: .95 }
   #forest-views button { padding: 8px 10px; font-size: 12px }
 }
+
+#backup { margin-top: 8px }
+#account-dialog { width: min(460px,92vw) }
+#account-dialog label { display: block; margin: 14px 0 6px; font-size: 13px; font-weight: 600; color: #c9f6cb }
+#account-dialog small { display: block; margin-top: 6px; line-height: 1.45 }
+.account-row { align-items: stretch }
+.account-row input {
+  flex: 1; min-width: 0; background: #0b1610; border: 1px solid #355641; border-radius: 8px;
+  color: #ecfff1; font: inherit; font-size: 13px; padding: 8px 10px;
+}
+.account-row input:focus { border-color: #70c792; outline: none }
+.account-row input:focus-visible { outline: 2px solid #fff; outline-offset: 2px }
+#account-msg { min-height: 1.5em; margin: 12px 0 8px; font-size: 13px; color: #b7e8c4 }
+#account-msg:empty { margin: 8px 0 }
+#account-dialog form button { width: 100%; margin-top: 4px }

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { Script } from 'node:vm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/server/app.js';
@@ -26,9 +26,38 @@ const effects = {
   '/assets/fx/fx_reflect.png': 256,
   '/assets/fx/fx_spore.png': 128,
 };
-const backgrounds = ['/assets/bg/bg_moss_cave.jpg', '/assets/bg/bg_battle_arena.jpg'];
 const sounds = ['place', 'upgrade', 'attack', 'reflect', 'win', 'loss', 'claim']
   .map(name => '/assets/sfx/' + name + '.wav');
+
+// The precache list the service worker must publish, in order.
+const precacheShell = [
+  './', './index.html', './style.css', './app.js',
+  './api.js', './goals.js', './replay.js', './habitat.js',
+  './forest3d.js',
+  './battle-stage.js', './climate.js', './pixel-creatures.js', './sfx.js',
+  './manifest.webmanifest', './favicon.svg',
+  './icons/icon-192.png', './icons/apple-touch-icon.png',
+  './shared/battle.js', './shared/units.js', './shared/report.js', './shared/biomes.js',
+  './assets/bg/habitat.webp',
+  './assets/creatures/producer.webp', './assets/creatures/predator.webp',
+  './assets/creatures/guardian.webp', './assets/creatures/decomposer.webp',
+  './assets/fx/fx_spore.png',
+  './assets/sfx/place.wav', './assets/sfx/upgrade.wav', './assets/sfx/attack.wav',
+  './assets/sfx/reflect.wav', './assets/sfx/win.wav', './assets/sfx/loss.wav',
+  './assets/sfx/claim.wav',
+];
+
+// Loaded lazily on demand, so these stay out of the install-time precache.
+const deferredAssets = [
+  './assets/bg/moonlit.webp', './assets/bg/sun-gate.webp',
+  ...['producer', 'predator', 'guardian', 'decomposer'].flatMap(role =>
+    [2, 3].map(tier => './assets/creatures/' + role + '-' + tier + '.webp')),
+  ...creatures.map(path => '.' + path),
+  './assets/fx/fx_slash.png', './assets/fx/fx_reflect.png',
+  './icons/icon-512.png', './icons/icon-maskable-512.png',
+  './og-image.jpg', './screenshots/desktop-wide.png', './screenshots/mobile-narrow.png',
+  './forest3d/scene.js', './forest3d/world.js', './forest3d/creatures.js', './vendor/three.js',
+];
 
 function jpegDimensions(jpeg: Buffer) {
   let offset = 2; // Skip SOI, then follow segment lengths up to the first frame.
@@ -46,6 +75,49 @@ function jpegDimensions(jpeg: Buffer) {
   }
   throw new Error('Missing JPEG frame');
 }
+
+describe('web API helpers', () => {
+  const modulePath = '../public/api.js';
+  const token = 'a'.repeat(41) + '_-';
+
+  it('round-trips backup codes with surrounding clipboard whitespace', async () => {
+    const { formatBackupCode, parseBackupCode } = await import(modulePath);
+    const code = formatBackupCode('guest', token);
+    expect(code).toBe('td1:guest:' + token);
+    expect(parseBackupCode(' ' + code + '\n')).toEqual({ userId: 'guest', token });
+  });
+
+  it('rejects malformed account IDs, versions and tokens', async () => {
+    const { parseBackupCode } = await import(modulePath);
+    for (const id of ['ab', 'a'.repeat(65), 'a b', 'a:b']) {
+      expect(parseBackupCode('td1:' + id + ':' + token)).toBeNull();
+    }
+    for (const code of ['td2:abc:' + token, 'td1:abc:' + token.slice(1), 'td1:abc:' + token + 'a',
+      'td1:abc:' + token.slice(1) + '+']) {
+      expect(parseBackupCode(code)).toBeNull();
+    }
+  });
+
+  it('loads rankings with a Bearer GET and no request body', async () => {
+    const { fetchLeaderboard } = await import(modulePath);
+    const fetch = vi.fn(async () => Response.json({ ok: true, entries: [] }));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      await fetchLeaderboard('wins', token);
+      expect(fetch).toHaveBeenCalledWith('/api/v1/leaderboard?sort=wins&limit=20', expect.objectContaining({
+        method: 'GET', headers: { Authorization: 'Bearer ' + token }, body: undefined,
+      }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('preserves Korean API errors', async () => {
+    const { API_ERRORS } = await import(modulePath);
+    expect(API_ERRORS.RAID_COOLDOWN).toBe('다음 침공까지 기다려 주세요.');
+    expect(API_ERRORS.INVALID_BOARD).toBe('배치를 확인해 주세요.');
+  });
+});
 
 describe('installable web client', () => {
   it('changes forest light, weather and growth at their boundaries and respects overrides', async () => {
@@ -126,12 +198,6 @@ describe('installable web client', () => {
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([256, 256]);
   });
 
-  it.each(backgrounds)('ships a 1280x720 JPEG at %s', path => {
-    const jpeg = readFileSync('public' + path);
-    expect(jpeg.subarray(0, 3).toString('hex')).toBe('ffd8ff');
-    expect(jpegDimensions(jpeg)).toEqual([1280, 720]);
-  });
-
   it.each(sounds)('ships a WAV at %s', path => {
     const wav = readFileSync('public' + path);
     expect(wav.length).toBeGreaterThan(1024);
@@ -139,7 +205,7 @@ describe('installable web client', () => {
     expect(wav.subarray(8, 12).toString()).toBe('WAVE');
   });
 
-  it('precaches both creature styles, backgrounds, VFX and sound effects during installation', async () => {
+  it('precaches only the core shell and tier-1 assets during installation', async () => {
     const addAll = vi.fn();
     let install!: (event: { waitUntil: (promise: Promise<void>) => void }) => void;
     new Script(asset('sw.js')).runInNewContext({
@@ -151,28 +217,73 @@ describe('installable web client', () => {
       },
     });
     await new Promise<void>(resolve => install({ waitUntil: resolve }));
-    const paths = [...creatures, ...Object.keys(effects), ...backgrounds, ...sounds, '/sfx.js', '/pixel-creatures.js'].map(path => '.' + path);
-    paths.push('./habitat.js', './assets/bg/habitat.webp', './climate.js', './forest3d.js', './assets/bg/moonlit.webp');
-    paths.push('./battle-stage.js', './assets/bg/sun-gate.webp');
-    for (const name of ['producer', 'guardian', 'predator', 'decomposer']) {
-      paths.push('./assets/creatures/' + name + '.webp');
-      for (const tier of [2, 3]) {
-        const file = './assets/creatures/' + name + '-' + tier + '.webp';
-        expect(readFileSync('public/' + file).toString('ascii', 8, 12)).toBe('WEBP');
-        paths.push(file);
-      }
+
+    expect(addAll).toHaveBeenCalledOnce();
+    const entries = addAll.mock.calls[0][0] as string[];
+    expect(entries).toEqual(precacheShell);
+    expect(new Set(entries).size).toBe(entries.length);
+
+    for (const path of deferredAssets) {
+      expect(entries, path).not.toContain(path);
+      // Deferred assets stay on disk for on-demand caching.
+      expect(existsSync('public/' + path.slice(2)), path).toBe(true);
     }
-    expect(addAll).toHaveBeenCalledWith(expect.arrayContaining(paths));
+    for (const file of ['producer', 'predator', 'guardian', 'decomposer']
+      .flatMap(role => [2, 3].map(tier => 'assets/creatures/' + role + '-' + tier + '.webp'))) {
+      expect(readFileSync('public/' + file).toString('ascii', 8, 12)).toBe('WEBP');
+    }
+  });
+
+  it('caches a deferred heavy asset on demand into the v35 cache', async () => {
+    const origin = 'https://example.test';
+    const events: Record<string, (event: unknown) => void> = {};
+    // Node's `new Response()` reports type 'default'; a real basic fetch reports 'basic'.
+    const cacheable = { ok: true, status: 200, type: 'basic', clone() { return this; } };
+    const put = vi.fn<(request: Request, response: Response) => Promise<void>>(async () => undefined);
+    const open = vi.fn(async () => ({ put, match: vi.fn(async () => undefined), addAll: vi.fn() }));
+    new Script(asset('sw.js')).runInNewContext({
+      URL, fetch: vi.fn(async () => cacheable), caches: { open }, self: {
+        location: { origin },
+        addEventListener(name: string, handler: (event: unknown) => void) { events[name] = handler; },
+      },
+    });
+    let served!: Promise<unknown>;
+    events.fetch({
+      request: new Request(origin + '/assets/bg/sun-gate.webp'),
+      respondWith: (promise: Promise<unknown>) => { served = promise; },
+    });
+    await expect(served).resolves.toBe(cacheable);
+    expect(open).toHaveBeenCalledWith('terrarium-daemon-v35');
+    expect(put).toHaveBeenCalledOnce();
+    const [[cachedRequest, cachedResponse]] = put.mock.calls;
+    expect(cachedResponse).toBe(cacheable);
+    expect(cachedRequest.url).toBe(origin + '/assets/bg/sun-gate.webp');
+  });
+
+  it('includes guest account backup and restore dialog controls', () => {
+    const html = asset('index.html');
+    for (const id of ['backup', 'account-dialog', 'backup-code', 'copy-backup', 'restore-code', 'restore-account', 'account-msg']) {
+      expect(html, id).toContain(`id="${id}"`);
+    }
+  });
+
+  it('exposes ranking controls and codex progress', () => {
+    const html = asset('index.html');
+    for (const id of ['ranking', 'rank-btn', 'rank-refresh', 'rank-power', 'rank-stability', 'rank-wins',
+      'rank-rows', 'rank-me', 'codex-progress', 'codex-count', 'codex-bar']) {
+      expect(html).toContain(`id="${id}"`);
+    }
   });
 
   it('keeps scripts and styles external under the static host CSP', () => {
     const html = asset('index.html');
+    expect(html).toContain('<select id="biome">');
     expect(html).not.toMatch(/<style\b|\s(?:on[\w-]+|style)\s*=/i);
     expect(html.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi))
       .toEqual(['<script type="module" src="app.js"></script>']);
-    expect(asset('app.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
-    expect(asset('pixel-creatures.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
-    expect(asset('sfx.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
+    for (const script of readdirSync('public').filter(file => file.endsWith('.js'))) {
+      expect(asset(script), script).not.toMatch(/\.style\s*\.|\.innerHTML\b|\.onclick\s*=(?!=)|<style\b|\s(?:on[\w-]+|style)\s*=(?!=)/i);
+    }
   });
 
   it('keeps the 3D forest self-hosted, lazy and matched to its vendored library', async () => {
@@ -268,15 +379,24 @@ describe('web static hosting', () => {
     execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'tsconfig.build.json']);
   }, 30000);
 
+  it('keeps the complete precache including compiled modules under 1.3 MiB', () => {
+    const bytes = precacheShell.reduce((total, path) => {
+      const root = path.startsWith('./shared/') ? 'dist/' : 'public/';
+      return total + statSync(root + (path === './' ? 'index.html' : path.slice(2))).size;
+    }, 0);
+    expect(bytes).toBeLessThan(1.3 * 1024 * 1024);
+  });
+
   it('serves the shell and shared engine with browser MIME types and confines paths', async () => {
     const db = new TerrariumDb(':memory:');
     try {
       const app = createApp({ db, staticDir: 'public', sharedDir: 'dist/shared' });
       for (const [path, type] of Object.entries({
         '/': 'text/html', '/app.js': 'text/javascript', '/style.css': 'text/css',
+        '/api.js': 'text/javascript', '/goals.js': 'text/javascript', '/replay.js': 'text/javascript',
         '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript',
         '/shared/battle.js': 'text/javascript', '/shared/units.js': 'text/javascript',
-        '/shared/report.js': 'text/javascript',
+        '/shared/report.js': 'text/javascript', '/shared/biomes.js': 'text/javascript',
         '/habitat.js': 'text/javascript', '/assets/bg/habitat.webp': 'image/webp',
         '/forest3d.js': 'text/javascript', '/forest3d/scene.js': 'text/javascript', '/vendor/three.js': 'text/javascript',
         '/climate.js': 'text/javascript', '/assets/bg/moonlit.webp': 'image/webp',
@@ -295,11 +415,9 @@ describe('web static hosting', () => {
         expect(response.status, path).toBe(200);
         expect(response.headers.get('content-type')?.split(';')[0]).toBe('image/png');
       }
-      for (const path of [...backgrounds, '/og-image.jpg']) {
-        const response = await app.request(path);
-        expect(response.status, path).toBe(200);
-        expect(response.headers.get('content-type')?.split(';')[0]).toBe('image/jpeg');
-      }
+      const ogImage = await app.request('/og-image.jpg');
+      expect(ogImage.status).toBe(200);
+      expect(ogImage.headers.get('content-type')?.split(';')[0]).toBe('image/jpeg');
       // Encoded separators survive URL normalization and reach the server's path guard.
       for (const path of ['/../package.json', '/..%2Fpackage.json', '/shared/..%2Fserver/app.js']) {
         expect([403, 404]).toContain((await app.request(path)).status);

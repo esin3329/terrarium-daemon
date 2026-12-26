@@ -30,6 +30,14 @@ namespace TerrariumDaemon.Client
         long _biomass, _spores;
         int _boardRevision;
         TerrariumBoard _board;
+        enum Meal { None, Decomposer, Unit }
+        SoilState _soil;
+        CareState _care = new CareState { level = 1 };
+        PlayerProgress _progress;
+        string _selectedId;
+        float _raidReadyAt;
+        int _lastCountdown = -1;
+        Text _soilLabel, _balanceLabel, _dailyLabel, _targetLabel, _raidLabel;
         InboxResponse _inbox;
         float _nextSyncAt, _editSyncAt = -1;
         bool _busy, _starting = true;
@@ -79,6 +87,12 @@ namespace TerrariumDaemon.Client
 
         async void Update()
         {
+            int remaining = Mathf.Max(0, Mathf.CeilToInt(_raidReadyAt - Time.realtimeSinceStartup));
+            if (remaining != _lastCountdown && _raidLabel != null)
+            {
+                _lastCountdown = remaining;
+                _raidLabel.text = remaining > 0 ? remaining + "초" : "침공";
+            }
             if (_starting || _busy) return;
             if (_editSyncAt > 0 && Time.unscaledTime >= _editSyncAt) { _editSyncAt = -1; await SyncBoard(); }
             else if (Time.unscaledTime >= _nextSyncAt) { _nextSyncAt = Time.unscaledTime + syncIntervalSeconds; await SyncBoard(); }
@@ -232,7 +246,7 @@ namespace TerrariumDaemon.Client
             _status = Ui.Label(status, "연결 중…", 10, 52, 230, 40, 11, TextAnchor.UpperLeft);
             _status.horizontalOverflow = HorizontalWrapMode.Wrap;
             Ui.MakeButton(status, "동기화", 10, 10, 70, 30, () => Run(SyncBoard));
-            Ui.MakeButton(status, "침공", 88, 10, 70, 30, () => Run(Raid));
+            _raidLabel = Ui.MakeButton(status, "침공", 88, 10, 70, 30, () => Run(Raid)).GetComponentInChildren<Text>();
             Ui.MakeButton(status, "우편함", 166, 10, 74, 30, () => Run(RefreshInbox));
 
             // 4) Inbox
@@ -244,7 +258,20 @@ namespace TerrariumDaemon.Client
             _inboxScroll = Ui.VerticalScroll(inbox, 8, 6, 364, 110);
             RenderInbox();
 
-            // 5) Quit (the overlay has no title bar or taskbar button)
+            // 5) Ecosystem
+            float ecoX = inboxX + 388;
+            var eco = Ui.Panel(root, "Ecosystem", ecoX, 4, 270, RefH - 8, Ui.PanelBg).transform;
+            ApplyPanelBackground(eco, "bg_moss_cave");
+            _soilLabel = Ui.Label(eco, "", 8, 122, 254, 26, 15);
+            _balanceLabel = Ui.Label(eco, "", 8, 96, 254, 24);
+            _dailyLabel = Ui.Label(eco, "", 8, 70, 254, 24);
+            _targetLabel = Ui.Label(eco, "", 8, 44, 254, 24, 12);
+            Ui.MakeButton(eco, "분해자 먹이", 8, 10, 84, 30, () => Run(() => Feed(Meal.Decomposer)));
+            Ui.MakeButton(eco, "생물 먹이", 98, 10, 78, 30, () => Run(() => Feed(Meal.Unit)));
+            Ui.MakeButton(eco, "계정 복사", 182, 10, 80, 30, CopyAccount);
+            RefreshEcosystem();
+
+            // Quit (the overlay has no title bar or taskbar button)
             var quit = Ui.MakeButton(root, "×", 0, 0, 26, 26, Application.Quit).image.rectTransform;
             quit.anchorMin = quit.anchorMax = quit.pivot = new Vector2(1, 1);
             quit.anchoredPosition = new Vector2(-8, -8);
@@ -266,6 +293,12 @@ namespace TerrariumDaemon.Client
         void OnCellClicked(CellView cell, PointerEventData.InputButton button)
         {
             var existing = _board.units.Find(u => u.x == cell.X && u.y == cell.Y);
+            if (button == PointerEventData.InputButton.Middle && existing != null)
+            {
+                _selectedId = existing.id;
+                RefreshEcosystem();
+                return;
+            }
             if (button == PointerEventData.InputButton.Left)
             {
                 // empty → PRODUCER → PREDATOR → GUARDIAN → empty
@@ -285,6 +318,8 @@ namespace TerrariumDaemon.Client
 
             if (_board.units.Count == 0) _board.units.Add(UnitTemplates.Create(Roles.Producer, 1, cell.X, cell.Y)); // server needs ≥1 unit
             _boardRevision++;
+            _selectedId = _board.units.Find(u => u.x == cell.X && u.y == cell.Y)?.id;
+            RefreshEcosystem();
             SaveBoard();
             _myGrid.ShowBoard(_board);
             SetResources(_biomass, _spores, BattleEngine.ComputePowerRating(_board));
@@ -317,7 +352,7 @@ namespace TerrariumDaemon.Client
                 _authToken = guest.token;
                 SaveCredentials();
             }
-            _api.SetAuthToken(_authToken);
+            _api.SetAuthToken(_authToken, _userId);
         }
 
         async Task Guard(string what, Func<Task> body)
@@ -333,6 +368,11 @@ namespace TerrariumDaemon.Client
                     _api.SetAuthToken(null);
                     SaveCredentials();
                     _inbox = null;
+                    _soil = null;
+                    _care = new CareState { level = 1 };
+                    _progress = null;
+                    _raidReadyAt = 0;
+                    RefreshEcosystem();
                     RenderInbox();
                     _biomass = _spores = 0;
                     SetResources(_biomass, _spores, BattleEngine.ComputePowerRating(_board));
@@ -341,7 +381,17 @@ namespace TerrariumDaemon.Client
                     SetStatus("인증 만료로 게스트 재연결 완료 · " + _userId + " · 다시 시도해 주세요");
                 }
             }
-            catch (ApiException e) { SetStatus(what + " 실패: " + Explain(e)); }
+            catch (ApiException e)
+            {
+                if (e.Code == "RAID_COOLDOWN") _raidReadyAt = Time.realtimeSinceStartup + e.RetryAfterSeconds;
+                if (e.Code == "STALE_MEAL")
+                {
+                    // Require a plain sync before another meal. Never replay a potentially paid action.
+                    _soil = null;
+                    RefreshEcosystem();
+                }
+                SetStatus(what + " 실패: " + Explain(e));
+            }
             catch (Exception e) { SetStatus(what + " 실패: " + e.Message); Debug.LogException(e); }
             finally { _busy = false; }
         }
@@ -354,6 +404,9 @@ namespace TerrariumDaemon.Client
                 case "SNAPSHOT_NOT_FOUND": return "먼저 동기화가 필요해요";
                 case "ALREADY_CLAIMED_OR_NOT_FOUND": return "이미 받은 보상이에요";
                 case "INVALID_BOARD": return "배치가 올바르지 않아요";
+                case "STALE_MEAL": return "먹이 기록이 바뀌었어요. 동기화 후 다시 시도하세요";
+                case "NO_FOOD": return "먹이를 주려면 양분 2가 필요해요";
+                case "INVALID_TARGET": return "생물 배치나 분해자 최대 레벨을 확인하세요";
                 case "INSUFFICIENT_RESOURCES": return "자원이 부족해 배치를 적용할 수 없어요 (유닛을 줄이거나 자원을 모아 주세요)";
                 case "RAID_COOLDOWN": return e.RetryAfterSeconds > 0
                     ? "침공 쿨다운 중이에요 (" + e.RetryAfterSeconds + "초 남음)" : "침공 쿨다운 중이에요";
@@ -371,14 +424,76 @@ namespace TerrariumDaemon.Client
             _resources.text = "바이오매스 " + biomass.ToString("N0") + "\n포자 " + spores.ToString("N0") + "\n전투력 " + power;
         }
 
-        Task SyncBoard() => Guard("동기화", SyncNow);
+        void CopyAccount()
+        {
+            if (string.IsNullOrEmpty(_userId) || string.IsNullOrEmpty(_authToken))
+            {
+                SetStatus("계정 연결 후 복사할 수 있어요");
+                return;
+            }
+            GUIUtility.systemCopyBuffer = "td1:" + _userId + ":" + _authToken;
+            SetStatus("계정 백업 코드 복사 완료 · 다른 사람에게 공유하지 마세요");
+        }
 
-        async Task SyncNow()
+        // Match forestBalance in src/shared/battle.ts, including fractional compost load.
+        int Stability()
+        {
+            int fruit = 0, appetite = 0, hunters = 0;
+            foreach (var unit in _board.units)
+            {
+                if (unit.role == Roles.Producer) fruit += unit.level;
+                else if (unit.role == Roles.Guardian) appetite += unit.level;
+                else if (unit.role == Roles.Predator) hunters += unit.level;
+            }
+            int grazed = Math.Min(fruit, appetite);
+            int capacity = _care.level >= 8 ? 7 : _care.level >= 4 ? 6 : 5;
+            double load = fruit >= 2 ? Math.Min(fruit / 2.0, grazed + hunters) : 0;
+            double Fit(int a, int b) => a == 0 || b == 0 ? 0 : (double)Math.Min(a, b) / Math.Max(a, b);
+            double soilFit = load > 0 ? Math.Min(1, capacity / load) : 0;
+            return (int)Math.Floor(100 * Math.Min(soilFit, Math.Min(Fit(fruit, appetite), Fit(grazed / 2, hunters))));
+        }
+
+        TerrariumUnit FeedTarget() => _board.units.Find(u => u.id == _selectedId)
+            ?? _board.units.Find(u => !string.IsNullOrEmpty(u.id));
+
+        void RefreshEcosystem()
+        {
+            const int scale = 60;
+            _soilLabel.text = _soil == null ? "생태계 · 동기화 필요"
+                : $"분해자 Lv.{_care.level} · 양분 {_soil.nutrients / scale}/120";
+            _balanceLabel.text = _soil == null ? "" :
+                $"낙엽 {_soil.leaves / scale} · 유기물 {_soil.organic / scale} · 안정도 {Stability()}%";
+            var daily = _progress?.daily;
+            _dailyLabel.text = daily == null ? "오늘의 미션 · 동기화 필요"
+                : $"오늘 침공 {daily.raids} · 승리 {daily.wins} · 수령 {daily.claims}";
+            var unit = FeedTarget();
+            _targetLabel.text = unit == null ? "먹이 대상 없음"
+                : $"먹이 대상 {Ui.RoleShort(unit.role)} Lv.{unit.level} ({unit.x + 1}, {unit.y + 1}) · 양분 2";
+        }
+
+        Task SyncBoard() => Guard("동기화", () => SyncNow(Meal.None));
+        Task Feed(Meal meal) => Guard("먹이 주기", () => SyncNow(meal));
+
+        async Task SyncNow(Meal meal)
         {
             var problems = BattleEngine.ValidateBoard(_board);
             if (problems.Count > 0) { SetStatus("배치 오류: " + problems[0]); return; }
             int revision = _boardRevision;
-            var r = await _api.Sync(_userId, _board);
+            if (meal != Meal.None && _soil == null) { SetStatus("먼저 동기화해 주세요"); return; }
+            SyncResponse r;
+            if (meal == Meal.Decomposer)
+                r = await _api.SyncWithDecomposerFeed(_board, _care.revision);
+            else if (meal == Meal.Unit)
+            {
+                var unit = FeedTarget();
+                if (unit == null) { SetStatus("먹이를 줄 생물이 없어요"); return; }
+                r = await _api.SyncWithUnitFeed(_board, unit.role, unit.id, _care.revision);
+            }
+            else r = await _api.Sync(_userId, _board);
+            _soil = r.soil;
+            _care = r.care ?? new CareState { level = 1 };
+            _progress = r.progress;
+            _raidReadyAt = Time.realtimeSinceStartup + r.raidCooldownSeconds;
             _biomass = r.totals.biomass;
             _spores = r.totals.spores;
             // The next debounced sync will reconcile edits made while this request was in flight.
@@ -389,16 +504,23 @@ namespace TerrariumDaemon.Client
                 _myGrid.ShowBoard(_board);
             }
             SetResources(_biomass, _spores, revision == _boardRevision ? r.powerRating : BattleEngine.ComputePowerRating(_board));
+            RefreshEcosystem();
+            if (meal != Meal.None && _sfx != null) _sfx.Play("upgrade");
             var y = r.offlineYield;
-            SetStatus(y.elapsedSeconds > 60
+            string prefix = meal == Meal.None ? "" : "먹이 주기 완료 · ";
+            SetStatus(prefix + (y.elapsedSeconds > 60
                 ? "방치 정산: " + (y.elapsedSeconds / 60) + "분 동안 바이오매스 +" + y.biomassEarned + ", 포자 +" + y.sporesEarned +
                   (y.biomassUpkeep > 0 ? " (포식자 유지비 " + y.biomassUpkeep + ")" : "")
-                : "동기화 완료 · " + _userId);
+                : "동기화 완료 · " + _userId));
         }
 
         Task Raid() => Guard("침공", async () =>
         {
+            if (_raidReadyAt > Time.realtimeSinceStartup) { SetStatus("침공 쿨다운 중이에요"); return; }
             var r = await _api.Raid(_userId);
+            _raidReadyAt = Time.realtimeSinceStartup + r.raidCooldownSeconds;
+            _progress = r.progress;
+            RefreshEcosystem();
             SetStatus((r.outcome.winnerSide == Sides.Attacker ? "침공 성공" : "침공 실패") + " · 상대 전투력 " + r.defenderPower);
             await LoadInbox();
             var replay = _inbox.unclaimedBattles.Find(b => b.battleId == r.battleId);
@@ -410,6 +532,8 @@ namespace TerrariumDaemon.Client
         async Task LoadInbox()
         {
             _inbox = await _api.Inbox(_userId);
+            _progress = _inbox.progress;
+            RefreshEcosystem();
             RenderInbox();
         }
 
@@ -462,6 +586,8 @@ namespace TerrariumDaemon.Client
         async Task ClaimReward(BattleReplay b)
         {
             var r = await _api.Claim(_userId, b.battleId);
+            _progress = r.progress;
+            RefreshEcosystem();
             _biomass = r.totals.biomass;
             _spores = r.totals.spores;
             SetResources(_biomass, _spores, BattleEngine.ComputePowerRating(_board));

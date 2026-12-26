@@ -11,12 +11,16 @@ namespace TerrariumDaemon.Net
     {
         const string GuestPath = "/api/v1/auth/guest";
         readonly string _baseUrl;
-        string _authToken;
+        string _authToken, _userId;
         public int TimeoutSeconds = 10;
 
         public TerrariumApiClient(string baseUrl) { _baseUrl = baseUrl.TrimEnd('/'); }
 
-        public void SetAuthToken(string token) => _authToken = token;
+        public void SetAuthToken(string token, string userId = null)
+        {
+            _authToken = token;
+            _userId = userId;
+        }
 
         public Task<GuestAuthResponse> RegisterGuest(string preferredUserId) =>
             Send<GuestAuthResponse>("POST", GuestPath, string.IsNullOrEmpty(preferredUserId)
@@ -25,6 +29,23 @@ namespace TerrariumDaemon.Net
 
         public Task<SyncResponse> Sync(string userId, TerrariumBoard board) =>
             Send<SyncResponse>("POST", "/api/v1/terrarium/sync", JsonUtility.ToJson(new SyncRequest { userId = userId, board = board }));
+
+        public Task<SyncResponse> SyncWithDecomposerFeed(TerrariumBoard board, int revision) =>
+            Send<SyncResponse>("POST", "/api/v1/terrarium/sync", JsonUtility.ToJson(new DecomposerFeedSyncRequest
+            {
+                userId = _userId, board = board,
+                feed = new DecomposerFeedRequest { revision = revision }
+            }));
+
+        public Task<SyncResponse> SyncWithUnitFeed(TerrariumBoard board, string role, string unitId, int revision) =>
+            Send<SyncResponse>("POST", "/api/v1/terrarium/sync", JsonUtility.ToJson(new UnitFeedSyncRequest
+            {
+                userId = _userId, board = board,
+                feed = new UnitFeedRequest { role = role, unitId = unitId, revision = revision }
+            }));
+
+        public Task<AccountStateResponse> GetTerrarium() =>
+            Send<AccountStateResponse>("GET", "/api/v1/terrarium", null);
 
         public Task<RaidResponse> Raid(string userId) =>
             Send<RaidResponse>("POST", "/api/v1/battles/raid", JsonUtility.ToJson(new UserRequest { userId = userId }));

@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TerrariumDb } from '../src/server/db.js';
 import type { TerrariumStore } from '../src/server/store.js';
 import { createApp } from '../src/server/app.js';
-import { AUTO_RAID_INTERVAL_SEC, runAutoRaidTick } from '../src/server/scheduler.js';
+import { AUTO_RAID_ACTIVE_WINDOW_SEC, AUTO_RAID_INTERVAL_SEC, runAutoRaidTick } from '../src/server/scheduler.js';
 import { calculateOfflineYield, resolveAsyncBattle } from '../src/shared/battle.js';
 import { createStarterBoard } from '../src/shared/units.js';
 import { boardA, boardHuge } from './fixtures.js';
@@ -67,6 +68,28 @@ async function guest() {
 }
 
 describe('Durable Object SQLite contract', () => {
+  it('matches Node leaderboard ordering and excludes bots in every mode', () => {
+    const node = new TerrariumDb(':memory:');
+    try {
+      for (const store of [node, db]) {
+        store.seedBotSnapshots(now);
+        store.syncSnapshot('alice', boardA, 110, now);
+        store.syncSnapshot('bob', createStarterBoard(), 105, now);
+        store.syncSnapshot('carol', boardA, 100, now);
+        store.executeRaid('carol', now, 0, (a, b) => ({ ...resolveAsyncBattle(a, b, 1), winnerSide: 'ATTACKER' }));
+      }
+      for (const [sort, first] of [['power', 'alice'], ['stability', 'bob'], ['wins', 'carol']] as const) {
+        const options = { sort, userId: 'carol', limit: 1 };
+        const result = db.getLeaderboard(options);
+        expect(result).toEqual(node.getLeaderboard(options));
+        expect(result.totalPlayers).toBe(3);
+        expect(result.entries[0].userId).toBe(first);
+      }
+    } finally {
+      node.close();
+    }
+  });
+
   it('reports the driver and engine version and probes the database', async () => {
     const ping = vi.spyOn(db, 'ping');
     expect(await (await app.request('/health')).json()).toEqual({
@@ -131,6 +154,24 @@ describe('Durable Object SQLite contract', () => {
     expect(reopened.syncSnapshot('alice', board, 100, now)).toMatchObject({
       soil: { nutrients: 120 }, care: { level: 2, revision: 1 },
     });
+  });
+
+  it('reads account state without mutating snapshots across reopens', () => {
+    expect(db.getAccountState('alice')).toBeUndefined();
+    const board = createStarterBoard();
+    db.syncSnapshot('alice', board, 100, now);
+    now += 120;
+    const synced = db.syncSnapshot('alice', board, 100, now, { role: 'DECOMPOSER', revision: 0 });
+    const reopened = new DoTerrariumStore(storage(sql));
+    now += 300;
+    const state = reopened.getAccountState('alice');
+    expect(state).toEqual({
+      row: synced.row,
+      soil: synced.soil,
+      care: { revision: 1, level: 2 },
+    });
+    expect(state?.soil.nutrients).toBe(120);
+    expect(reopened.getAccountState('alice')).toEqual(state);
   });
 
   it('credits offline production once and rolls back an unaffordable sync', async () => {
@@ -213,6 +254,31 @@ describe('Durable Object SQLite contract', () => {
     expect(db.getUnclaimedRewards('bob')).toHaveLength(1);
     expect(db.pruneOldBattles(now + 31 * 86400)).toBe(1);
     expect(db.pruneOldBattles(now + 31 * 86400)).toBe(0);
+  });
+
+  it('enforces the same 14-day activity window for auto raids', () => {
+    db.seedBotSnapshots(now);
+    db.syncSnapshot('alice', boardA, 100, now);
+    db.syncSnapshot('bob', boardA, 100, now - 1);
+    // alice's stale auto raid keeps the interval satisfied, isolating the window check.
+    sql.prepare("UPDATE terrarium_snapshots SET last_auto_raid_at = ? WHERE user_id = 'alice'").run(now);
+    const tick = (at: number) => runAutoRaidTick({ db, now: () => at, newSeed: () => 42 });
+    const edge = now + AUTO_RAID_ACTIVE_WINDOW_SEC;
+
+    expect(db.getAutoRaidEligibleUserIds(edge, AUTO_RAID_INTERVAL_SEC, undefined, AUTO_RAID_ACTIVE_WINDOW_SEC))
+      .toEqual(['alice']);
+    expect(db.getAutoRaidEligibleUserIds(edge + 1, AUTO_RAID_INTERVAL_SEC, undefined, AUTO_RAID_ACTIVE_WINDOW_SEC))
+      .toEqual([]);
+    expect(tick(edge)).toEqual({ checked: 1, executed: 1, skippedNoOpponent: 0 });
+    expect(tick(edge + 1)).toEqual({ checked: 0, executed: 0, skippedNoOpponent: 0 });
+
+    const resolve = vi.fn(() => resolveAsyncBattle(boardA, boardA, 7));
+    expect(db.executeAutoRaid('bob', edge, AUTO_RAID_INTERVAL_SEC, resolve)).toEqual({ status: 'ineligible' });
+    expect(resolve).not.toHaveBeenCalled();
+
+    db.syncSnapshot('bob', boardA, 100, edge + 1);
+    expect(tick(edge + 1 + AUTO_RAID_INTERVAL_SEC - 1).checked).toBe(0);
+    expect(tick(edge + 1 + AUTO_RAID_INTERVAL_SEC)).toEqual({ checked: 1, executed: 1, skippedNoOpponent: 0 });
   });
 });
 

@@ -1,9 +1,12 @@
 import { advanceSoil, compostLimit, forestBalance, STABLE_AT, litterRates, nutrientRate, SOIL_LIMIT, SOIL_SCALE } from './shared/battle.js';
+import { readPref, savePref } from './api.js';
+import { getBiome } from './shared/biomes.js';
 
 const byId = id => document.getElementById(id);
 const panels = document.querySelectorAll('.layout > section');
 const tabs = document.querySelectorAll('nav [data-panel]');
 const residents = document.querySelectorAll('.resident');
+const population = byId('population');
 const settings = document.querySelector('.settings');
 
 export function showPanel(id) {
@@ -105,7 +108,6 @@ export function renderSoil(snapshot, elapsed) {
   return quantity(soil.nutrients);
 }
 
-const population = byId('population');
 population.addEventListener('click', event => {
   const tile = event.target.closest('button');
   if (!tile) return;
@@ -134,7 +136,33 @@ function renderBalance(chain, hint) {
   return statuses;
 }
 
+function loadCodex() {
+  try {
+    const saved = JSON.parse(readPref('codex'));
+    if (Array.isArray(saved)) return new Set(saved.filter(key =>
+      typeof key === 'string' && /^(PRODUCER|PREDATOR|GUARDIAN|DECOMPOSER):[123]$/.test(key)));
+  } catch { /* Ignore damaged local preferences. */ }
+  return new Set();
+}
+
+const discovered = loadCodex();
+export const codexCount = () => discovered.size;
+
+export function recordForms(board, colonyLevel = 1) {
+  const previous = discovered.size;
+  for (const { role, level } of board.units) discovered.add(role + ':' + tierOf(level));
+  discovered.add('DECOMPOSER:' + tierOf(colonyLevel));
+  if (previous !== discovered.size) {
+    savePref('codex', JSON.stringify([...discovered]));
+    document.dispatchEvent(new Event('codexchange'));
+  }
+  byId('codex-count').textContent = `발견 ${discovered.size}/12`;
+  byId('codex-bar').value = discovered.size;
+}
+
 export function renderHabitat(board, colonyLevel = 1) {
+  byId('codex-title').textContent = getBiome(board.biomeId).name + ' 도감';
+  recordForms(board, colonyLevel);
   const nutrients = nutrientRate(board);
   const chain = forestBalance(board, colonyLevel);
   const hints = {
@@ -183,7 +211,7 @@ export function renderHabitat(board, colonyLevel = 1) {
     button.setAttribute('aria-label', label + ' ' + summary);
     button.classList.toggle('dormant', colony && !nutrients);
     button.replaceChildren(portrait(role, level));
-    if ((colony && nutrients >= 2) || group.length >= 2) button.append(portrait(role, group[1]?.level));
+    if ((colony && nutrients >= 2) || group.length >= 2) button.append(portrait(role, colony ? colonyLevel : group[1]?.level));
 
     const entry = document.createElement('article');
     const title = document.createElement('h3');
@@ -192,7 +220,17 @@ export function renderHabitat(board, colonyLevel = 1) {
     title.textContent = formName(role, level) + ' · ' + label;
     state.textContent = summary;
     text.textContent = description;
-    entry.append(portrait(role, level), title, state, text);
+    const tiers = document.createElement('div');
+    tiers.className = 'tiers';
+    for (const tier of [1, 2, 3]) {
+      const chip = document.createElement('span');
+      const found = discovered.has(role + ':' + tier);
+      chip.classList.toggle('found', found);
+      chip.textContent = (found ? '✓ ' : '? ') + tier + '티어';
+      chip.setAttribute('aria-label', tier + (found ? '티어 발견' : '티어 미발견'));
+      tiers.append(chip);
+    }
+    entry.append(portrait(role, level), title, state, text, tiers);
     byId('species').append(entry);
   }
   inspect();

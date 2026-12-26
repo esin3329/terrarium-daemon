@@ -22,6 +22,92 @@ namespace TerrariumDaemon.Tests
 
         static Golden _golden;
 
+        [Test]
+        public void SyncReadsEcosystemAndMissionState()
+        {
+            var response = JsonUtility.FromJson<SyncResponse>(
+                "{\"soil\":{\"leaves\":61,\"organic\":32,\"nutrients\":120},\"care\":{\"revision\":7,\"level\":4}," +
+                "\"progress\":{\"daily\":{\"raids\":3,\"wins\":2,\"claims\":1},\"lifetime\":{\"claims\":12},\"resetInSeconds\":900}," +
+                "\"raidCooldownSeconds\":42,\"syncedAtMs\":1700000000123}");
+            Assert.AreEqual(61, response.soil.leaves);
+            Assert.AreEqual(32, response.soil.organic);
+            Assert.AreEqual(120, response.soil.nutrients);
+            Assert.AreEqual(7, response.care.revision);
+            Assert.AreEqual(4, response.care.level);
+            Assert.AreEqual(3, response.progress.daily.raids);
+            Assert.AreEqual(2, response.progress.daily.wins);
+            Assert.AreEqual(1, response.progress.daily.claims);
+            Assert.AreEqual(12, response.progress.lifetime.claims);
+            Assert.AreEqual(900, response.progress.resetInSeconds);
+            Assert.AreEqual(42, response.raidCooldownSeconds);
+            Assert.AreEqual(1700000000123L, response.syncedAtMs);
+        }
+
+        [Test]
+        public void PlainSyncOmitsFeed()
+        {
+            var json = JsonUtility.ToJson(new SyncRequest { userId = "guest", board = new TerrariumBoard() });
+            StringAssert.DoesNotContain("\"feed\"", json);
+        }
+
+        [Test]
+        public void DecomposerFeedOmitsUnitId()
+        {
+            var json = JsonUtility.ToJson(new DecomposerFeedSyncRequest
+            {
+                userId = "guest", board = new TerrariumBoard(),
+                feed = new DecomposerFeedRequest { revision = 5 }
+            });
+            StringAssert.Contains("\"feed\"", json);
+            StringAssert.Contains("\"role\":\"DECOMPOSER\"", json);
+            StringAssert.Contains("\"revision\":5", json);
+            StringAssert.DoesNotContain("\"unitId\"", json);
+        }
+
+        [Test]
+        public void UnitFeedIncludesTargetAndRevision()
+        {
+            var json = JsonUtility.ToJson(new UnitFeedSyncRequest
+            {
+                userId = "guest", board = new TerrariumBoard(),
+                feed = new UnitFeedRequest { role = Roles.Guardian, unitId = "g1", revision = 6 }
+            });
+            StringAssert.Contains("\"feed\"", json);
+            StringAssert.Contains("\"role\":\"GUARDIAN\"", json);
+            StringAssert.Contains("\"unitId\":\"g1\"", json);
+            StringAssert.Contains("\"revision\":6", json);
+        }
+
+        [Test]
+        public void AccountWithoutSnapshotReadsStarterTotals()
+        {
+            var state = JsonUtility.FromJson<AccountStateResponse>(
+                "{\"ok\":true,\"userId\":\"guest\",\"hasSnapshot\":false,\"totals\":{\"biomass\":100},\"syncedAt\":0}");
+            Assert.IsTrue(state.ok);
+            Assert.IsFalse(state.hasSnapshot);
+            Assert.AreEqual("guest", state.userId);
+            Assert.AreEqual(100L, state.totals.biomass);
+        }
+
+        [Test]
+        public void AccountWithSnapshotReadsBoardAndEcosystem()
+        {
+            var state = JsonUtility.FromJson<AccountStateResponse>(
+                "{\"ok\":true,\"userId\":\"guest\",\"hasSnapshot\":true,\"board\":{\"biomeId\":\"moss\",\"units\":[]}," +
+                "\"powerRating\":45,\"soil\":{\"nutrients\":125},\"care\":{\"revision\":2},\"totals\":{\"spores\":9}," +
+                "\"syncedAt\":1700000000,\"syncedAtMs\":1700000000123,\"progress\":{\"daily\":{\"wins\":4}},\"raidCooldownSeconds\":23}");
+            Assert.IsTrue(state.hasSnapshot);
+            Assert.AreEqual("moss", state.board.biomeId);
+            Assert.AreEqual(45, state.powerRating);
+            Assert.AreEqual(125, state.soil.nutrients);
+            Assert.AreEqual(2, state.care.revision);
+            Assert.AreEqual(9L, state.totals.spores);
+            Assert.AreEqual(1700000000L, state.syncedAt);
+            Assert.AreEqual(1700000000123L, state.syncedAtMs);
+            Assert.AreEqual(4, state.progress.daily.wins);
+            Assert.AreEqual(23, state.raidCooldownSeconds);
+        }
+
         static Golden Load()
         {
             if (_golden != null) return _golden;

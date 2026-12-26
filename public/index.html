@@ -41,6 +41,7 @@
   <symbol id="roots" viewBox="0 0 24 24"><path d="M12 2v20m0-17-6 6H2m10-6 6 6h4M12 11l-7 7v3m7-10 7 7v3M8 9v4m8-4v4"/></symbol>
   <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
   <symbol id="lens" viewBox="0 0 24 24"><circle cx="14" cy="10" r="7"/><path d="M9 15l-7 7"/></symbol>
+  <symbol id="trophy" viewBox="0 0 24 24"><path d="M6 3h12v6a6 6 0 0 1-12 0zM6 5H2q0 7 5 7m11-7h4q0 7-5 7M12 15v6m-5 0h10"/></symbol>
   <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q7 2 1 4v15q6-2 11 2 5-4 11-2V4Q17 2 12 6v15"/></symbol>
 </svg>
 <main>
@@ -62,7 +63,9 @@
         <button id="sync"><svg><use href="#refresh"/></svg>동기화</button>
         <button id="depth" aria-pressed="false">3D 숲</button>
         <button id="motion" aria-pressed="true">생태계 움직임</button>
+        <button id="backup" type="button">계정 백업·복구</button>
         <div class="climate-controls">
+          <label>바이옴 <select id="biome"></select></label>
           <label>빛 <select id="light">
             <option value="auto">기기 시각</option><option value="day">낮</option>
             <option value="dusk">노을</option><option value="night">밤</option>
@@ -77,7 +80,7 @@
     </details>
   </header>
   <div class="layout">
-    <section id="observe" aria-label="이끼 숲 생태계">
+    <section id="observe" aria-label="이끼 동굴 생태계">
     <div id="editor" hidden>
       <div class="line heading"><h2><svg><use href="#leaf"/></svg>전투 배치</h2><div class="line editor-actions"><button id="pixel-art" type="button" aria-pressed="true">픽셀 아트</button><button id="reset">초기 배치</button><button id="finish-edit">관찰로</button></div></div>
       <div id="tools" class="line">
@@ -147,13 +150,30 @@
         </div>
       </details>
     </section>
+    <section id="ranking" hidden>
+      <div class="line heading">
+        <h2><svg><use href="#trophy"/></svg>테라리움 순위</h2>
+        <button id="rank-refresh"><svg><use href="#refresh"/></svg>새로고침</button>
+      </div>
+      <div class="rank-tabs" role="group" aria-label="순위 기준">
+        <button id="rank-power" aria-pressed="true">전투력</button>
+        <button id="rank-stability" aria-pressed="false">안정도</button>
+        <button id="rank-wins" aria-pressed="false">승리</button>
+      </div>
+      <p id="rank-me" role="status"></p>
+      <ol id="rank-rows"></ol>
+    </section>
     <section id="codex" hidden>
-      <h2>이끼 숲 도감</h2>
+      <h2 id="codex-title">이끼 동굴 도감</h2>
       <p id="forest-growth"></p>
       <p>생산자 → 소비자(초식·육식) → 분해자 → 생산자. 사냥을 해도 내 생물은 사라지지 않아요.</p>
       <h3 id="balance"></h3>
       <p id="balance-tip"></p>
       <small>열매와 초식동물, 사냥감과 육식동물, 분해 수요와 처리 능력 중 가장 낮은 충족률이 안정도예요. 안정도 80% 이상이면 바이오매스를 매분 1 더 얻어요. 균형이 깨져도 생물이 사라지거나 기본 수익이 깎이지 않아요.</small>
+      <div id="codex-progress">
+        <strong id="codex-count"></strong>
+        <progress id="codex-bar" max="12" value="0" aria-label="도감 발견 진행도"></progress>
+      </div>
       <div id="species"></div>
       <p>매분 생산자 레벨만큼 열매와 낙엽이 생겨요. 초식동물은 레벨만큼 열매를 먹고 먹은 만큼 유기물을 남겨요. 육식동물도 레벨만큼 유기물을 남겨요. 낙엽 2와 유기물 1마다 뿌리에 바이오매스 1을 공급해요(최대 5/분).</p>
       <small>관찰 화면에서 생물을 선택해 돌보세요. 레벨 4와 8에 진화합니다. 분해자는 전투 칸을 차지하지 않고 먹이를 먹으면 성장해요. 진화할 때마다 분당 최대 분해량이 5 → 6 → 7로 늘어납니다.</small>
@@ -207,6 +227,7 @@
     <button data-panel="observe"><svg><use href="#lens"/></svg>관찰</button>
     <button data-panel="editor"><svg><use href="#leaf"/></svg>배치</button>
     <button data-panel="codex"><svg><use href="#book"/></svg>도감</button>
+    <button id="rank-btn" data-panel="ranking"><svg><use href="#trophy"/></svg>순위</button>
     <button id="inbox" data-panel="mailbox"><svg><use href="#mail"/></svg>우편함</button>
     <button data-panel="arena"><svg><use href="#play"/></svg>전투 기록</button>
     <button id="raid"><svg><use href="#swords"/></svg><span id="raidLabel">침공</span></button>
@@ -246,5 +267,21 @@
   <form method="dialog"><button autofocus>확인</button></form>
 </dialog>
 <dialog id="hint"><h2>테라리움 데몬 설치</h2><p>iPhone 또는 iPad에서는 Safari의 공유 메뉴에서 ‘홈 화면에 추가’를 선택하세요.</p><p>다른 브라우저에서는 메뉴에서 ‘앱 설치’ 또는 ‘홈 화면에 추가’를 찾아보세요.</p><form method="dialog"><button>닫기</button></form></dialog>
+<dialog id="account-dialog" aria-labelledby="account-title">
+  <h2 id="account-title">계정 백업 및 복구</h2>
+  <label for="backup-code">현재 계정 백업 코드</label>
+  <div class="line account-row">
+    <input id="backup-code" type="text" readonly aria-label="계정 백업 코드">
+    <button id="copy-backup" type="button">코드 복사</button>
+  </div>
+  <small>다른 기기나 브라우저로 옮길 수 있어요. 코드가 노출되면 타인이 이 계정에 접근할 수 있으니 안전하게 보관하세요.</small>
+  <label for="restore-code">백업 코드로 계정 불러오기</label>
+  <div class="line account-row">
+    <input id="restore-code" type="password" autocomplete="off" placeholder="td1:player-...:..." aria-label="복구 코드 입력">
+    <button id="restore-account" type="button">계정 불러오기</button>
+  </div>
+  <p id="account-msg" role="status"></p>
+  <form method="dialog"><button>닫기</button></form>
+</dialog>
 </body>
 </html>

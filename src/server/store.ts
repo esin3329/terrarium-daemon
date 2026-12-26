@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import {
-  advanceSoil, calculateOfflineYield, computePowerRating, FEED_REWARDS, FOOD_COST, SOIL_SCALE, type Soil,
+  advanceSoil, calculateOfflineYield, computePowerRating, forestBalance, FEED_REWARDS, FOOD_COST, SOIL_SCALE, type Soil,
 } from '../shared/battle.js';
 import { createStarterBoard, createUnit, getBoardCost, hydrateBoard, STARTER_BUDGET } from '../shared/units.js';
 import type { AsyncBattleOutcome, OfflineYield, ResourceCost, TerrariumBoard } from '../shared/types.js';
@@ -44,6 +44,8 @@ export interface BattleRow {
 
 export const MATCH_RANGE = 0.15; // ±15% power_rating
 export const MATCH_FALLBACK_RANGE = 0.30;
+// Players who have not synced for longer than this stop receiving automatic raids.
+export const AUTO_RAID_ACTIVE_WINDOW_SEC = 14 * 24 * 60 * 60;
 const MATCH_CANDIDATES = 10;
 export type ResolveBattle = (attacker: TerrariumBoard, defender: TerrariumBoard) => AsyncBattleOutcome;
 
@@ -56,20 +58,46 @@ type RaidResult = { status: 'no_opponent' } | {
   outcome: AsyncBattleOutcome;
 };
 
+export type LeaderboardSort = 'power' | 'stability' | 'wins';
+export type LeaderboardEntry = {
+  rank: number;
+  userId: string;
+  biomeId: string;
+  powerRating: number;
+  stabilityScore: number;
+  totalLevels: number;
+  wins: number;
+  colonyLevel: number;
+  lastSyncedAt: number;
+  isSelf: boolean;
+};
+export type LeaderboardResult = {
+  sort: LeaderboardSort;
+  entries: LeaderboardEntry[];
+  me: LeaderboardEntry | null;
+  totalPlayers: number;
+};
+type LeaderboardOptions = { sort?: LeaderboardSort; limit?: number; userId?: string };
+
 export interface TerrariumStore {
+  getLeaderboard(options?: LeaderboardOptions): LeaderboardResult;
   readonly driver: string;
   ping(): boolean;
   close(): void;
   createUser(userId: string, tokenHash: string, createdAt: number): boolean;
   findUserIdByTokenHash(tokenHash: string): string | undefined;
   getSnapshot(userId: string): SnapshotRow | undefined;
+  getAccountState(userId: string): { row: SnapshotRow; soil: Soil; care: Care } | undefined;
   syncSnapshot(userId: string, board: TerrariumBoard, powerRating: number, nowSec: number, feed?: Feed):
     { offlineYield: OfflineYield; row: SnapshotRow; soil: Soil; care: Care };
   seedBotSnapshots(nowSec: number): number;
   findOpponent(attackerId: string, powerRating: number): SnapshotRow | undefined;
-  getAutoRaidEligibleUserIds(nowSec: number, intervalSec: number, limit?: number): string[];
-  executeAutoRaid(userId: string, nowSec: number, intervalSec: number, resolve: ResolveBattle):
-    RaidResult | { status: 'ineligible' };
+  getAutoRaidEligibleUserIds(
+    nowSec: number, intervalSec: number, limit?: number, activeWindowSec?: number
+  ): string[];
+  executeAutoRaid(
+    userId: string, nowSec: number, intervalSec: number, resolve: ResolveBattle, activeWindowSec?: number
+  ): RaidResult | { status: 'ineligible' };
   executeRaid(userId: string, nowSec: number, raidCooldownSec: number, resolve: ResolveBattle):
     RaidResult | { status: 'missing' } | { status: 'cooldown'; retryAfterSeconds: number };
   pruneOldBattles(nowSec: number, options?: { claimedTtlSec?: number; unclaimedTtlSec?: number }): number;
@@ -151,6 +179,46 @@ export abstract class SqliteStoreBase {
   protected abstract botInserter(): (...values: (string | number)[]) => number;
   protected abstract saveBattle(row: Omit<BattleRow, 'reward_claimed'>): void;
 
+  getLeaderboard({ sort = 'power', limit = 20, userId }: LeaderboardOptions = {}): LeaderboardResult {
+    const rows = this.rows<Pick<SnapshotRow, 'user_id' | 'biome_id' | 'power_rating' | 'board_json' | 'last_synced_at'>
+      & { level: number | null; wins: number | null }>(`
+      SELECT s.user_id, s.biome_id, s.power_rating, s.board_json, s.last_synced_at, c.level, p.wins
+      FROM terrarium_snapshots s
+      LEFT JOIN creature_care c ON c.user_id = s.user_id
+      LEFT JOIN player_progress p ON p.user_id = s.user_id
+      WHERE s.is_bot = 0`);
+    const ranked: LeaderboardEntry[] = [];
+    for (const row of rows) {
+      let board: TerrariumBoard;
+      try {
+        board = hydrateBoard(JSON.parse(row.board_json));
+        if (!board.units.every(unit => Number.isInteger(unit.level))) continue;
+      } catch {
+        // A corrupt snapshot should not prevent other players from ranking.
+        continue;
+      }
+      const colonyLevel = row.level ?? 1;
+      ranked.push({
+        rank: 0, userId: row.user_id, biomeId: row.biome_id, powerRating: row.power_rating,
+        stabilityScore: forestBalance(board, colonyLevel).score,
+        totalLevels: board.units.reduce((sum, unit) => sum + unit.level, 0),
+        wins: row.wins ?? 0, colonyLevel, lastSyncedAt: row.last_synced_at, isSelf: row.user_id === userId,
+      });
+    }
+    ranked.sort((a, b) => {
+      const power = b.powerRating - a.powerRating;
+      const stability = b.stabilityScore - a.stabilityScore;
+      const wins = b.wins - a.wins;
+      const primary = sort === 'wins' ? wins : sort === 'stability' ? stability : power;
+      return primary || power || stability || wins || b.lastSyncedAt - a.lastSyncedAt ||
+        (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0);
+    });
+    ranked.forEach((entry, i) => { entry.rank = i + 1; });
+    const count = Number.isFinite(limit) ? Math.max(1, Math.min(50, Math.trunc(limit))) : 20;
+    return { sort, entries: ranked.slice(0, count), me: ranked.find(entry => entry.isSelf) ?? null,
+      totalPlayers: ranked.length };
+  }
+
   getProgress(userId: string, nowSec: number): PlayerProgress {
     const day = missionDay(nowSec);
     const [row] = this.rows<Counts & { day: number; daily_raids: number; daily_wins: number; daily_claims: number }>(
@@ -186,6 +254,18 @@ export abstract class SqliteStoreBase {
 
   getSnapshot(userId: string): SnapshotRow | undefined {
     return this.rows<SnapshotRow>('SELECT * FROM terrarium_snapshots WHERE user_id = ?', userId)[0];
+  }
+
+  getAccountState(userId: string): { row: SnapshotRow; soil: Soil; care: Care } | undefined {
+    return this.atomic(() => {
+      const row = this.getSnapshot(userId);
+      if (!row) return undefined;
+      const soil = this.rows<Soil>('SELECT leaves, organic, nutrients FROM soil WHERE user_id = ?', userId)[0]
+        ?? { leaves: 0, organic: 0, nutrients: 0 };
+      const care = this.rows<Care>('SELECT revision, level FROM creature_care WHERE user_id = ?', userId)[0]
+        ?? { revision: 0, level: 1 };
+      return { row, soil, care };
+    });
   }
 
   syncSnapshot(userId: string, board: TerrariumBoard, powerRating: number, nowSec: number, feed?: Feed) {
@@ -285,19 +365,29 @@ export abstract class SqliteStoreBase {
     return undefined;
   }
 
-  getAutoRaidEligibleUserIds(nowSec: number, intervalSec: number, limit = 100): string[] {
+  getAutoRaidEligibleUserIds(
+    nowSec: number, intervalSec: number, limit = 100, activeWindowSec = AUTO_RAID_ACTIVE_WINDOW_SEC
+  ): string[] {
     // Rotate the batch so unmatched players cannot permanently block later users.
     return this.rows<{ user_id: string }>(`
       SELECT user_id FROM terrarium_snapshots WHERE is_bot = 0
         AND ? - (CASE WHEN last_auto_raid_at > 0 THEN last_auto_raid_at ELSE last_synced_at END) >= ?
+        AND ? - last_synced_at <= ?
       ORDER BY random() LIMIT ?
-    `, nowSec, intervalSec, limit).map((row) => row.user_id);
+    `, nowSec, intervalSec, nowSec, activeWindowSec, limit).map((row) => row.user_id);
   }
 
-  executeAutoRaid(userId: string, nowSec: number, intervalSec: number, resolve: ResolveBattle) {
+  executeAutoRaid(
+    userId: string,
+    nowSec: number,
+    intervalSec: number,
+    resolve: ResolveBattle,
+    activeWindowSec = AUTO_RAID_ACTIVE_WINDOW_SEC
+  ) {
     return this.atomic(() => {
       const attacker = this.getSnapshot(userId);
       if (!attacker || attacker.is_bot !== 0) return { status: 'ineligible' } as const;
+      if (nowSec - attacker.last_synced_at > activeWindowSec) return { status: 'ineligible' } as const;
       const previous = attacker.last_auto_raid_at > 0 ? attacker.last_auto_raid_at : attacker.last_synced_at;
       if (nowSec - previous < intervalSec) return { status: 'ineligible' } as const;
       return this.recordRaid(attacker, nowSec, 'last_auto_raid_at', resolve);

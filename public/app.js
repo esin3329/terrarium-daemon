@@ -1,17 +1,19 @@
 import {
-  calculateOfflineYield, estimateOfflineYield, idleClockOrigin, computePowerRating, ENGINE_VERSION, GRID_COLS, GRID_ROWS, MAX_OFFLINE_SECONDS,
-  FEED_REWARDS, FOOD_COST, PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN, resolveAsyncBattle, validateBoard,
+  calculateOfflineYield, estimateOfflineYield, idleClockOrigin, computePowerRating, GRID_COLS, GRID_ROWS,
+  FEED_REWARDS, FOOD_COST, PREDATOR_UPKEEP_BIOMASS_PER_LEVEL_MIN, validateBoard,
 } from './shared/battle.js';
 import {
   createStarterBoard, createUnit, getBoardCost, getUnitTotalCost, hydrateBoard, MAX_UNIT_LEVEL, moveUnit, STARTER_BUDGET,
 } from './shared/units.js';
 import { isMuted, toggleMuted, playSfx } from './sfx.js';
-import { battleReport, highlights } from './shared/report.js';
 import { pixelCreature } from './pixel-creatures.js';
 import { forestClimate } from './climate.js';
-import { clearStage, deploy, finishStage, markHit, pauseStage, score, strike } from './battle-stage.js';
+import { BIOMES, DEFAULT_BIOME_ID, getBiome, isKnownBiome, isBiomeUnlocked, boardTotalLevels, unlockedBiomes } from './shared/biomes.js';
 import { cheerCreatures, focusCreature, initForest3d, setForest3d, showForest } from './forest3d.js';
-import { formName, portrait, renderHabitat, renderSoil, selectedRole, showPanel, tierOf } from './habitat.js';
+import { formName, portrait, recordForms, renderHabitat, renderSoil, selectedRole, showPanel, tierOf } from './habitat.js';
+import { API_ERRORS, apiRequest, fetchLeaderboard, formatBackupCode, parseBackupCode, probeAccount, readPref, savePref } from './api.js';
+import { createGoals, createGuide } from './goals.js';
+import { createReplay } from './replay.js';
 
 const $ = id => document.getElementById(id);
 const names = { PRODUCER: '생산자', PREDATOR: '육식동물', GUARDIAN: '초식동물' };
@@ -55,34 +57,24 @@ function sprite(role) {
   return svg;
 }
 
-function read(key) {
-  try { return localStorage.getItem('td.' + key); }
-  catch { return null; }
-}
-
-function save(key, value) {
-  try {
-    if (value == null) localStorage.removeItem('td.' + key);
-    else localStorage.setItem('td.' + key, value);
-  } catch { status('브라우저 저장소를 사용할 수 없어요.'); }
-}
+const save = (key, value) => savePref(key, value, status);
 
 function loadBoard(value) {
   try {
     const data = JSON.parse(value);
-    if (data?.biomeId === 'moss-cave' && !validateBoard(data).length) return hydrateBoard(data);
+    if (isKnownBiome(data?.biomeId) && !validateBoard(data).length) return hydrateBoard(data);
   } catch { /* Invalid local data cannot be sent to the server. */ }
   return createStarterBoard();
 }
 
-let userId = read('userId');
-let token = read('authToken');
-let board = loadBoard(read('board'));
+let userId = readPref('userId');
+let token = readPref('authToken');
+let board = loadBoard(readPref('board'));
 let boardRevision = 0;
 let syncedRevision = -1;
 let snapshot = null;
 try {
-  const cached = JSON.parse(read('snapshot'));
+  const cached = JSON.parse(readPref('snapshot'));
   if (token && cached?.userId === userId && cached.totals && !validateBoard(cached.board).length) {
     snapshot = cached;
   }
@@ -102,91 +94,8 @@ let previewCell;
 let inbox;
 let rewards = true;
 
-const guideSteps = [
-  ['첫 배치', '칸을 선택해 역할을 바꿔 보세요. 자원이 부족하면 한 단계 되돌리세요. 기본 배치로 바로 침공해도 됩니다.', '배치 살펴보기', 'tools'],
-  ['첫 침공', '침공을 누르면 배치가 저장되고 전투가 시작됩니다. 리플레이가 끝나면 전투 분석을 펼쳐 보세요.', '침공으로 이동', 'raid'],
-  ['보상 수령', '승패와 관계없이 우편함의 보상 탭에서 받기를 누르세요. 받은 자원으로 유닛을 강화할 수 있어요.', '보상 보기', 'rewards'],
-  ['안내 완료', '다음 침공 전까지 전투 분석에서 먼저 탈락한 유닛과 받은 피해를 확인해 보세요.', '리플레이로 이동', 'arena'],
-];
-let guideStep = Number(read('guide'));
-function showGuide(step) {
-  guideStep = step;
-  const entry = guideSteps[step];
-  $('guide').hidden = !entry;
-  $('guide-open').hidden = !!entry;
-  if (!entry) return;
-  $('guide-title').textContent = (step < 3 ? `${step + 1}/3 · ` : '') + entry[0];
-  $('guide-copy').textContent = entry[1];
-  $('guide-go').textContent = entry[2];
-  $('guide-close').textContent = step === 3 ? '마치기' : '건너뛰기';
-}
-function setGuide(step) {
-  save('guide', String(step));
-  showGuide(step);
-}
-function advanceGuide(step) {
-  if (guideStep < step) setGuide(step);
-}
-$('guide-close').addEventListener('click', () => setGuide(4));
-$('guide-open').addEventListener('click', () => setGuide(0));
-$('guide-go').addEventListener('click', () => {
-  showPanel(['editor', 'observe', 'mailbox', 'arena'][guideStep]);
-  if (guideStep === 2) $('rewards').click();
-  const target = $(guideSteps[guideStep][3]);
-  target.scrollIntoView({ block: 'center' });
-  (target.querySelector('button:enabled,select') ?? target).focus({ preventScroll: true });
-});
-showGuide(guideStep);
-
-const missions = [
-  ['raids', 1, '직접 침공하기'], ['claims', 1, '보상 받기'], ['wins', 1, '침공에서 승리하기'],
-];
-const badges = [
-  ['wins', 1, '첫 승리 · 침공 승리'], ['raids', 10, '개척자 · 직접 침공'], ['claims', 5, '수집가 · 보상 수령'],
-];
-let resetTimer;
-function renderGoals({ daily, lifetime, resetInSeconds }) {
-  clearTimeout(resetTimer);
-  function list(id, goals, counts) {
-    const container = $(id);
-    container.replaceChildren();
-    let completed = 0;
-    for (const [key, target, title] of goals) {
-      const row = node('li');
-      const value = Math.min(counts[key], target);
-      const earned = value === target;
-      if (earned) completed++;
-      row.classList.toggle('earned', earned);
-      const bar = node('progress');
-      bar.max = target;
-      bar.value = value;
-      bar.setAttribute('aria-label', title);
-      row.append(node('span', title), node('b', earned ? '✓ 달성' : `${value}/${target}`), bar);
-      container.append(row);
-    }
-    return completed;
-  }
-  const done = list('daily', missions, daily);
-  const unlocked = list('badges', badges, lifetime);
-  $('goal-summary').textContent = `일일 미션 ${done}/${missions.length} · 업적 배지 ${unlocked}/${badges.length}`;
-  $('goals').hidden = false;
-  if (resetInSeconds > 0) {
-    resetTimer = setTimeout(() => renderGoals({
-      daily: { raids: 0, wins: 0, claims: 0 }, lifetime, resetInSeconds: 0,
-    }), resetInSeconds * 1000);
-  }
-}
-
-function showSettlement(y) {
-  if (!y || y.elapsedSeconds < 60 || $('settlement').open) return;
-  const minutes = Math.floor(y.elapsedSeconds / 60);
-  const duration = minutes >= 60 ? `${Math.floor(minutes / 60)}시간 ${minutes % 60}분` : minutes + '분';
-  const cap = y.elapsedSeconds === MAX_OFFLINE_SECONDS ? ' · 최대 정산 시간 적용' : '';
-  $('elapsed').textContent = `지난 ${duration} 방치 정산${cap}`;
-  $('income').textContent = `바이오매스 +${fmt(y.biomassEarned)} · 포자 +${fmt(y.sporesEarned)}`;
-  $('upkeep').textContent = `육식동물 유지비로 바이오매스 ${fmt(y.biomassUpkeep)} 차감 후 잔액에 반영했어요. (최대 24시간)`;
-  $('settlement').showModal();
-}
+const { advanceGuide } = createGuide({ $, save });
+const { renderGoals, cancelReset, showSettlement } = createGoals({ $, node, fmt });
 
 function persistSnapshot() {
   if (snapshot) save('snapshot', JSON.stringify({ ...snapshot, totals }));
@@ -261,7 +170,54 @@ function drawCell(cell, unit, front, active = false, combat = false) {
 }
 
 const unitAt = i => board.units.find(u => u.y * GRID_COLS + u.x === i);
+const unlocked = new Set([DEFAULT_BIOME_ID]);
+try {
+  const ids = JSON.parse(readPref('biomes'));
+  if (Array.isArray(ids)) ids.filter(isKnownBiome).forEach(id => unlocked.add(id));
+} catch { /* Rebuild unlocks from the current board and cached snapshot. */ }
+
+function rememberBiomes(source) {
+  if (isKnownBiome(source.biomeId)) unlocked.add(source.biomeId);
+  for (const id of unlockedBiomes(boardTotalLevels(source))) unlocked.add(id);
+}
+
+const biomeSelect = $('biome');
+for (const info of BIOMES) {
+  const option = node('option', info.name);
+  option.value = info.id;
+  option.title = info.tagline;
+  biomeSelect.append(option);
+}
+if (snapshot) rememberBiomes(snapshot.board);
+
+function renderBiome() {
+  rememberBiomes(board);
+  const ids = JSON.stringify([...unlocked]);
+  if (ids !== readPref('biomes')) save('biomes', ids);
+  for (const option of biomeSelect.options) {
+    const info = getBiome(option.value);
+    option.textContent = unlocked.has(info.id) ? info.name : `${info.name} (Lv합 ${info.unlockLevels})`;
+  }
+  const info = getBiome(board.biomeId);
+  biomeSelect.value = info.id;
+  document.body.dataset.biome = info.id;
+  $('observe').setAttribute('aria-label', `${info.name} 생태계`);
+}
+
+biomeSelect.addEventListener('change', () => {
+  const next = biomeSelect.value;
+  const info = getBiome(next);
+  const total = boardTotalLevels(board);
+  if (!isKnownBiome(next) || !isBiomeUnlocked(next, total, unlocked)) {
+    status(`${info.name}은(는) 유닛 레벨 합 ${info.unlockLevels}부터 열려요 (현재 ${total}/${info.unlockLevels})`);
+    biomeSelect.value = getBiome(board.biomeId).id;
+    return;
+  }
+  change({ ...board, biomeId: next }, 'place');
+});
+
 function renderBoard() {
+  renderBiome();
   updateForest();
   renderHabitat(board, snapshot?.care?.level);
   showForest(board, snapshot?.care?.level);
@@ -489,7 +445,60 @@ $('population').addEventListener('click', event => {
   placing = role;
   hud();
 });
+let rankSort = 'power';
+let rankRequest = 0;
+const rankMetrics = {
+  power: entry => '전투력 ' + fmt(entry.powerRating),
+  stability: entry => '안정도 ' + entry.stabilityScore + '%',
+  wins: entry => fmt(entry.wins) + '승',
+};
+
+async function loadRanking() {
+  const requestId = ++rankRequest;
+  const account = token;
+  const banner = $('rank-me');
+  const rows = $('rank-rows');
+  rows.replaceChildren();
+  banner.textContent = '순위를 불러오는 중…';
+  const current = () => requestId === rankRequest && account === token && !$('ranking').hidden;
+  try {
+    if (!navigator.onLine || !account) throw new Error();
+    const { entries, me, totalPlayers } = await fetchLeaderboard(rankSort, account);
+    if (!current()) return;
+    const metrics = [rankSort, ...Object.keys(rankMetrics).filter(key => key !== rankSort)];
+    const stats = entry => metrics.map(key => rankMetrics[key](entry));
+    banner.textContent = me
+      ? `내 순위 ${me.rank}위 / ${fmt(totalPlayers)}명 · ${getBiome(me.biomeId).name} · ${stats(me).join(' · ')}`
+      : '먼저 배치를 동기화하면 내 순위가 표시돼요.';
+    for (const entry of entries) {
+      const row = node('li');
+      row.classList.toggle('self', entry.isSelf);
+      const [primary, ...secondary] = stats(entry);
+      row.append(node('b', entry.rank), node('span', entry.isSelf ? '나' : entry.userId),
+        node('strong', primary), node('small', [getBiome(entry.biomeId).name, ...secondary].join(' · ')));
+      rows.append(row);
+    }
+  } catch (error) {
+    if (!current()) return;
+    banner.textContent = navigator.onLine && (!account || error.status === 401)
+      ? '계정을 다시 연결한 뒤 순위를 새로고침해 주세요.'
+      : '순위를 불러오지 못했어요. 네트워크 연결을 확인해 주세요.';
+    status(banner.textContent);
+  }
+}
+
+for (const key of Object.keys(rankMetrics)) {
+  $('rank-' + key).addEventListener('click', () => {
+    rankSort = key;
+    for (const sort of Object.keys(rankMetrics)) {
+      $('rank-' + sort).setAttribute('aria-pressed', String(sort === key));
+    }
+    loadRanking();
+  });
+}
+$('rank-refresh').addEventListener('click', loadRanking);
 document.addEventListener('panelchange', () => {
+  if (!$('ranking').hidden) loadRanking();
   placing = null;
   moving = null;
   previewCell = null;
@@ -516,15 +525,7 @@ $('undo').addEventListener('click', () => {
 });
 
 async function request(path, data) {
-  const headers = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
-  if (data) headers['Content-Type'] = 'application/json';
-  const response = await fetch('/api/v1/' + path, {
-    method: data ? 'POST' : 'GET', headers, body: JSON.stringify(data),
-    signal: AbortSignal.timeout(15000),
-  });
-  const result = await response.json();
-  if (!response.ok) throw Object.assign(new Error(result.error), result, { status: response.status });
+  const result = await apiRequest(path, data, { token });
   if (result.progress) renderGoals(result.progress);
   return result;
 }
@@ -544,25 +545,13 @@ async function authenticate() {
   hud();
 }
 
-const errors = {
-  STALE_MEAL: '이미 처리된 먹이 요청입니다. 잔액을 갱신했어요.',
-  NO_FOOD: '양분이 부족해요. 잠시 뒤 다시 시도해 주세요.',
-  INVALID_TARGET: '생물의 레벨과 배치를 확인해 주세요.',
-  NO_OPPONENT_IN_RANGE: '비슷한 전투력의 상대가 없어요.',
-  SNAPSHOT_NOT_FOUND: '먼저 동기화해 주세요.',
-  RAID_COOLDOWN: '다음 침공까지 기다려 주세요.',
-  INSUFFICIENT_RESOURCES: '자원이 부족해요. 유닛 수나 레벨을 낮춰 주세요.',
-  RATE_LIMITED: '요청이 많아요. 잠시 후 다시 시도해 주세요.',
-  INVALID_BOARD: '배치를 확인해 주세요.',
-};
-
 function controls() {
   $('connection').textContent = navigator.onLine ? '온라인' : '오프라인';
   $('connection').classList.toggle('warning', !navigator.onLine);
   for (const button of document.querySelectorAll('#sync,#inbox,#all,.claim')) {
     button.disabled = busy || !navigator.onLine;
   }
-  for (const button of document.querySelectorAll('#board button,#reset')) {
+  for (const button of document.querySelectorAll('#board button,#reset,#biome')) {
     button.disabled = busy;
   }
   hud();
@@ -581,7 +570,7 @@ async function run(action) {
       clearTimeout(editTimer);
       token = inbox = snapshot = null;
       $('receipt').hidden = true;
-      clearTimeout(resetTimer);
+      cancelReset();
       $('goals').hidden = true;
       undoBoard = null;
       syncedRevision = -1;
@@ -597,7 +586,7 @@ async function run(action) {
       } catch { status('인증 만료 · 다시 연결해 주세요.'); }
     } else {
       if (e.status === 429 && e.error === 'RAID_COOLDOWN') updateCooldown(e.retryAfterSeconds);
-      status(errors[e.error] ?? '요청을 완료하지 못했어요. 연결을 확인해 주세요.');
+      status(API_ERRORS[e.error] ?? '요청을 완료하지 못했어요. 연결을 확인해 주세요.');
     }
   } finally {
     busy = false;
@@ -624,6 +613,7 @@ async function sync(feed) {
   const receivedAtMs = Date.now();
   const idleOriginMs = idleClockOrigin(receivedAtMs, performance.now() - started, result.syncedAt, result.syncedAtMs);
   updateCooldown(result.raidCooldownSeconds);
+  recordForms(result.board, result.care?.level);
   syncedRevision = revision;
   totals = result.totals;
   snapshot = { userId, board: result.board, soil: result.soil, care: result.care,
@@ -649,7 +639,7 @@ async function loadInbox() {
 async function raid() {
   const revision = boardRevision;
   if (syncedRevision !== revision) await sync();
-  if (cooldown > seconds()) return status(errors.RAID_COOLDOWN);
+  if (cooldown > seconds()) return status(API_ERRORS.RAID_COOLDOWN);
   if (boardRevision !== revision) {
     status('배치가 변경되어 침공을 취소했어요. 다시 시도해 주세요.');
     return;
@@ -755,229 +745,8 @@ function renderInbox() {
     $('rows').append(row);
   }
 }
-let frame;
-function team(element, teamBoard, mirror) {
-  const cells = new Map();
-  element.replaceChildren();
-  for (let y = 0; y < GRID_ROWS; y++) {
-    for (let col = 0; col < GRID_COLS; col++) {
-      const x = mirror ? GRID_COLS - 1 - col : col;
-      const unit = teamBoard?.units.find(u => u.x === x && u.y === y);
-      const cell = node('div');
-      drawCell(cell, unit, x === 0, false, true);
-      element.append(cell);
-      if (unit) cells.set(unit.id, { cell, bar: cell.querySelector('progress'), name: names[unit.role] });
-    }
-  }
-  return cells;
-}
 
-function clearReplay() {
-  clearStage();
-  $('pause').disabled = true;
-  $('pause').textContent = '일시정지';
-  $('pause').onclick = null;
-  $('verdict').hidden = true;
-  $('result-actions').hidden = true;
-  delete $('collect').dataset.battle;
-  $('collected').textContent = '';
-  $('report').hidden = true;
-  $('report').open = false;
-  $('stats').replaceChildren();
-  cancelAnimationFrame(frame);
-  team($('attack'), null, true);
-  team($('defend'), null, false);
-  $('timeline').value = 0;
-  $('parity').textContent = '';
-  $('log').textContent = '침공하거나 우편함에서 전투를 선택하세요.';
-  $('again').disabled = $('skip').disabled = true;
-  $('again').onclick = $('skip').onclick = null;
-}
-
-function spawnFx(cell, kind, text) {
-  for (const old of cell.querySelectorAll('.fx-overlay,.dmg-pop')) old.remove();
-  const overlay = node('img', undefined, 'fx-overlay fx-' + kind);
-  overlay.src = 'assets/fx/fx_' + kind + '.png';
-  overlay.alt = '';
-  const popup = node('span', text, kind === 'reflect' ? 'dmg-pop reflect-pop' : 'dmg-pop');
-  for (const el of [overlay, popup]) {
-    el.setAttribute('aria-hidden', 'true');
-    const fallback = setTimeout(() => el.remove(), 700);
-    el.addEventListener('animationend', () => {
-      clearTimeout(fallback);
-      el.remove();
-    }, { once: true });
-    cell.append(el);
-  }
-}
-
-function showReport(battle, outcome) {
-  const teams = battleReport(battle.attackerBoard, battle.defenderBoard, outcome.log);
-  const mine = battle.attackerId === userId ? 'ATTACKER' : 'DEFENDER';
-  const reason = !outcome.attackerSurvivors && !outcome.defenderSurvivors ? '동시 전멸 · 방어 승리'
-    : outcome.attackerSurvivors && outcome.defenderSurvivors ? '턴 제한 도달 · 방어 승리'
-    : outcome.attackerSurvivors ? '방어 진영 전멸' : '공격 진영 전멸';
-  const { mvp, blocker, firstLoss } = highlights(teams[mine]);
-  const label = ({ unit }) => formName(unit.role, unit.level) + ' (' + (unit.x + 1) + '열 ' + (unit.y + 1) + '행)';
-  const summary = node('div', undefined, 'highlights');
-  summary.append(node('b', reason));
-  if (mvp.dealt) summary.append(node('div', 'MVP · ' + label(mvp) + ' · 준 피해 ' + mvp.dealt));
-  if (blocker.blocked) summary.append(node('div', '최다 방어 · ' + label(blocker) + ' · 피해 ' + blocker.blocked + ' 차단'));
-  if (firstLoss) summary.append(node('div', firstLoss.fellAt + '턴 첫 탈락 · ' + label(firstLoss)));
-  const timeout = outcome.attackerSurvivors && outcome.defenderSurvivors;
-  const hasGuardian = [...teams[mine].values()].some(row => row.unit.role === 'GUARDIAN');
-  const tip = timeout && mine === 'ATTACKER' ? '시간 안에 처치하려면 후열에 육식동물을 추가하거나 강화해 보세요.'
-    : !hasGuardian ? '공격을 먼저 받아 줄 초식동물을 배치해 보세요.'
-    : firstLoss?.unit.role === 'GUARDIAN' ? '먼저 쓰러진 초식동물을 강화해 후열을 더 오래 지켜 보세요.'
-    : '초식동물이 쓰러진 뒤에는 앞열부터 공격받아요. 생산자를 뒤쪽으로 옮겨 보세요.';
-  summary.append(node('small', '배치 팁 · ' + tip));
-  $('verdict').append(summary);
-  $('report').querySelector('summary').textContent = '전투 분석 · ' + reason;
-  for (const side of [mine, mine === 'ATTACKER' ? 'DEFENDER' : 'ATTACKER']) {
-    const rows = [...teams[side].values()];
-    const table = node('table');
-    const label = side === mine ? '내 진영' : '상대 진영';
-    table.createCaption().textContent = `${label} · 생존 ${rows.filter(r => r.hp).length}/${rows.length} · 총 피해 ${rows.reduce((n, r) => n + r.dealt, 0)}`;
-    const header = table.createTHead().insertRow();
-    for (const title of ['유닛 (열,행)', '준 피해', '받은 피해', '전투 종료']) header.append(node('th', title));
-    const body = table.createTBody();
-    for (const { unit, dealt, taken, fellAt } of rows) {
-      const row = body.insertRow();
-      row.append(node('th', `${names[unit.role]} (${unit.x + 1},${unit.y + 1})`),
-        node('td', dealt), node('td', taken), node('td', fellAt ? fellAt + '턴 탈락' : '생존'));
-    }
-    $('stats').append(table);
-  }
-  $('stats').append(node('small', '실제로 감소한 HP 기준입니다. 반사 피해는 초식동물이 준 피해에 포함됩니다.'));
-  $('report').hidden = false;
-}
-
-function play(battle) {
-  clearReplay();
-  const { attackerBoard, defenderBoard, rngSeed } = battle;
-  const outcome = resolveAsyncBattle(attackerBoard, defenderBoard, rngSeed, true);
-  const match = outcome.winnerSide === battle.winnerSide;
-  $('parity').textContent = `엔진 v${ENGINE_VERSION} ${match ? '일치 ✓' : '불일치'}`;
-  $('parity').classList.toggle('warning', !match);
-  const attack = team($('attack'), attackerBoard, true);
-  const defense = team($('defend'), defenderBoard, false);
-  deploy('left', attackerBoard, attack, battle.attackerId === userId);
-  deploy('right', defenderBoard, defense, battle.defenderId === userId);
-  $('turn').textContent = '준비';
-  $('pause').disabled = false;
-  const log = $('log');
-  log.replaceChildren(node('div', `${battle.attackerId} → ${battle.defenderId}`));
-  const steps = outcome.log;
-  $('timeline').max = steps.length;
-  $('skip').disabled = $('again').disabled = false;
-  let elapsed = 0;
-  let paused = false;
-  let previous = performance.now();
-  let index = 0;
-
-  function advance(end, skipping = false) {
-    const startIndex = index;
-    const animated = !skipping && end - startIndex <= 2 && !$('arena').hidden;
-    const moving = animated && !$('habitat').classList.contains('still');
-    while (index < end) {
-      const step = steps[index++];
-      const attacking = step.actorSide === 'ATTACKER';
-      const actor = (attacking ? attack : defense).get(step.actorId);
-      const target = (attacking ? defense : attack).get(step.targetId);
-      if (animated) {
-        playSfx('attack');
-        if (step.reflected > 0) playSfx('reflect');
-      }
-      if (moving) {
-        strike(actor, target, false, Number($('speed').value));
-        spawnFx(target.fighter, 'slash', '-' + step.damage);
-        if (step.reflected > 0) {
-          strike(target, actor, true, Number($('speed').value));
-          spawnFx(actor.fighter, 'reflect', '반사 -' + step.reflected);
-        }
-      }
-      actor.bar.value = step.actorRemainingHp;
-      target.bar.value = step.targetRemainingHp;
-      markHit(actor);
-      markHit(target);
-      if (index === end) {
-        for (const el of $('arena').querySelectorAll('.actor,.target')) el.classList.remove('actor', 'target');
-        if (!skipping) {
-          for (const el of [actor.cell, actor.fighter]) el.classList.add('actor');
-          for (const el of [target.cell, target.fighter]) el.classList.add('target');
-        }
-        $('turn').textContent = step.tick + '턴';
-        $('battle-call').textContent = `${actor.name} → ${target.name}  −${step.damage}` +
-          (step.reflected ? ' · 반사 −' + step.reflected : '');
-        score('left', attack);
-        score('right', defense);
-      }
-      if (!actor.bar.value) actor.cell.classList.add('dead');
-      if (!target.bar.value) target.cell.classList.add('dead');
-      const entry = node('div', `${step.tick}턴 · ${attacking ? '공격' : '방어'} ${actor.name} → ${target.name} -${step.damage}`);
-      if (step.reflected) entry.append(node('b', ` 반사 -${step.reflected}`, 'reflect'));
-      if (!step.targetRemainingHp || !step.actorRemainingHp) {
-        const fallen = [];
-        if (!step.targetRemainingHp) fallen.push((attacking ? '방어 ' : '공격 ') + target.name);
-        if (!step.actorRemainingHp) fallen.push((attacking ? '공격 ' : '방어 ') + actor.name);
-        entry.append(node('b', ' · ' + fallen.join(', ') + ' 탈락', 'knockout'));
-      }
-      log.append(entry);
-    }
-    $('timeline').value = index;
-    if (index === steps.length) {
-      const attacking = battle.attackerId === userId;
-      const viewerWon = battle.winnerSide === (attacking ? 'ATTACKER' : 'DEFENDER');
-      const verdict = $('verdict');
-      verdict.classList.toggle('loss', !viewerWon);
-      const title = (attacking ? '침공 ' : '방어 ') + (viewerWon ? '승리' : '패배');
-      verdict.replaceChildren(node('strong', title),
-        node('span', match ? `${outcome.totalTicks}턴 · 내 진영 ${attacking ? outcome.attackerSurvivors : outcome.defenderSurvivors}명 생존` : '서버 판정'));
-      if (match) showReport(battle, outcome);
-      verdict.hidden = false;
-      $('result-actions').hidden = false;
-      if (attacking) $('collect').dataset.battle = battle.battleId;
-      updateReward();
-      if (!$('arena').hidden) $('result-actions').scrollIntoView({ block: 'nearest' });
-      playSfx(viewerWon ? 'win' : 'loss');
-      log.append(node('b', match ? `${outcome.winnerSide === 'ATTACKER' ? '공격' : '방어'} 진영 승리 · ${outcome.totalTicks}턴` : '리플레이와 서버 판정이 다릅니다.'));
-      finishStage(title, battle.winnerSide);
-      $('pause').textContent = '일시정지';
-      $('pause').disabled = $('skip').disabled = true;
-    }
-    log.scrollTop = log.scrollHeight;
-  }
-
-  function animate(now) {
-    elapsed += (now - previous) * Number($('speed').value);
-    previous = now;
-    const end = Math.min(steps.length, Math.floor(elapsed * steps.length / 30000));
-    if (end > index) advance(end);
-    if (index < steps.length) frame = requestAnimationFrame(animate);
-  }
-  $('pause').onclick = () => {
-    paused = !paused;
-    $('pause').textContent = paused ? '계속' : '일시정지';
-    pauseStage(paused);
-    if (paused) cancelAnimationFrame(frame);
-    else {
-      previous = performance.now();
-      frame = requestAnimationFrame(animate);
-    }
-  };
-  $('skip').onclick = () => { cancelAnimationFrame(frame); advance(steps.length, true); };
-  $('again').onclick = () => play(battle);
-  frame = requestAnimationFrame(animate);
-  showPanel('arena');
-}
-
-// Leave the replay at the current turn when the user moves away.
-function pauseAway() {
-  if (($('arena').hidden || document.hidden) && !$('pause').disabled &&
-      !$('battlefield').classList.contains('paused')) $('pause').click();
-}
-document.addEventListener('panelchange', pauseAway);
-document.addEventListener('visibilitychange', pauseAway);
+const { play, clearReplay } = createReplay({ $, node, names, drawCell, getUserId: () => userId, updateReward });
 
 $('sync').addEventListener('click', () => run(sync));
 $('raid').addEventListener('click', () => run(raid));
@@ -1041,7 +810,7 @@ function updateForest() {
 }
 for (const id of ['light', 'sky']) {
   const select = $(id);
-  const value = read(id);
+  const value = readPref(id);
   if (Array.from(select.options).some(option => option.value === value)) select.value = value;
   select.addEventListener('change', () => {
     save(id, select.value);
@@ -1054,7 +823,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) upda
 const motion = $('motion');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 function updateMotion() {
-  const enabled = !reduced.matches && read('motion') !== 'off';
+  const enabled = !reduced.matches && readPref('motion') !== 'off';
   motion.disabled = reduced.matches;
   motion.setAttribute('aria-pressed', String(enabled));
   $('habitat').classList.toggle('still', !enabled);
@@ -1084,7 +853,7 @@ initForest3d({
   },
 });
 // The 3D scene is a sizeable download, so data saver starts in 2D.
-showDepth(read('forest3d') ? read('forest3d') === 'on' : !navigator.connection?.saveData);
+showDepth(readPref('forest3d') ? readPref('forest3d') === 'on' : !navigator.connection?.saveData);
 $('depth').addEventListener('click', () => {
   const enabled = $('depth').getAttribute('aria-pressed') !== 'true';
   save('forest3d', enabled ? 'on' : 'off');
@@ -1095,7 +864,7 @@ function setPixelArt(enabled) {
   document.body.dataset.creatureArt = enabled ? 'pixel' : 'illustration';
   $('pixel-art').setAttribute('aria-pressed', String(enabled));
 }
-setPixelArt(read('creatureArt') !== 'illustration');
+setPixelArt(readPref('creatureArt') !== 'illustration');
 $('pixel-art').addEventListener('click', () => {
   const enabled = $('pixel-art').getAttribute('aria-pressed') !== 'true';
   setPixelArt(enabled);
@@ -1113,6 +882,139 @@ $('install').addEventListener('click', async () => {
   installPrompt = null;
   await prompt.prompt();
 });
+
+$('backup').addEventListener('click', async () => {
+  if (!token || !userId) await run(async () => {});
+  if (!token || !userId) return status('먼저 온라인에서 계정에 연결해 주세요.');
+  $('backup-code').value = formatBackupCode(userId, token);
+  $('restore-code').value = '';
+  $('account-msg').textContent = '';
+  if (!$('account-dialog').open) $('account-dialog').showModal();
+});
+
+$('copy-backup').addEventListener('click', async () => {
+  const input = $('backup-code');
+  const code = input.value;
+  if (!code) return;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(code);
+    } else {
+      input.select();
+      if (!document.execCommand?.('copy')) throw new Error('copy failed');
+    }
+    $('account-msg').textContent = '백업 코드를 복사했어요.';
+  } catch {
+    try {
+      input.focus();
+      input.select();
+      if (document.execCommand?.('copy')) {
+        $('account-msg').textContent = '백업 코드를 복사했어요.';
+        return;
+      }
+    } catch { /* Fall through to manual hint. */ }
+    $('account-msg').textContent = '자동 복사에 실패했어요. 코드를 직접 선택해 복사해 주세요.';
+  }
+});
+
+$('restore-account').addEventListener('click', async () => {
+  const match = parseBackupCode($('restore-code').value);
+  if (!match) {
+    $('account-msg').textContent = '올바른 백업 코드 형식(td1:ID:토큰)이 아니에요.';
+    return;
+  }
+  if (busy) {
+    $('account-msg').textContent = '다른 작업이 끝난 뒤 다시 시도해 주세요.';
+    return;
+  }
+  if (!navigator.onLine) {
+    $('account-msg').textContent = '오프라인 상태에서는 계정을 불러올 수 없어요.';
+    return;
+  }
+  const { userId: candidateUserId, token: candidateToken } = match;
+  busy = true;
+  controls();
+  let restored = false;
+  try {
+    const started = performance.now();
+    let data;
+    try {
+      data = await probeAccount(candidateUserId, candidateToken);
+    } catch {
+      $('account-msg').textContent = '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';
+      return;
+    }
+    if (!data) {
+      $('account-msg').textContent = '유효하지 않거나 만료된 계정 코드예요.';
+      return;
+    }
+
+    clearTimeout(editTimer);
+    undoBoard = null;
+    placing = null;
+    moving = null;
+    $('receipt').hidden = true;
+    clearReplay();
+    userId = data.userId;
+    token = candidateToken;
+    save('userId', userId);
+    save('authToken', token);
+    inbox = null;
+    renderInbox();
+    restored = true;
+    reconnectPending = false;
+
+    const receivedAtMs = Date.now();
+    if (data.hasSnapshot) {
+      const ageMs = Number.isSafeInteger(data.syncedAtMs) && Number.isSafeInteger(data.syncedAt)
+        ? Math.max(0, data.syncedAtMs - data.syncedAt * 1000) : 0;
+      const roundTripMs = performance.now() - started;
+      const latencyMs = roundTripMs >= 0 && roundTripMs < 2000 ? Math.round(roundTripMs) : 0;
+      const idleOriginMs = Math.round(receivedAtMs - ageMs - latencyMs);
+      board = hydrateBoard(data.board);
+      boardRevision++;
+      syncedRevision = boardRevision;
+      totals = data.totals;
+      snapshot = {
+        userId, board, soil: data.soil, care: data.care,
+        syncedAt: data.syncedAt, receivedAtMs, idleOriginMs,
+      };
+      save('board', JSON.stringify(board));
+      persistSnapshot();
+      updateCooldown(data.raidCooldownSeconds);
+      if (data.progress) renderGoals(data.progress);
+      scheduleHud();
+      renderBoard();
+    } else {
+      board = createStarterBoard();
+      boardRevision++;
+      syncedRevision = -1;
+      snapshot = null;
+      totals = STARTER_BUDGET;
+      cooldown = 0;
+      save('board', JSON.stringify(board));
+      save('snapshot', null);
+      if (data.progress) renderGoals(data.progress);
+      scheduleHud();
+      renderBoard();
+      try { await sync(); } catch { /* Account restored; sync can retry later. */ }
+    }
+    try { await loadInbox(); } catch { /* Inbox can refresh on demand. */ }
+    $('backup-code').value = `td1:${userId}:${token}`;
+    $('restore-code').value = '';
+    $('account-msg').textContent = '';
+    $('account-dialog').close();
+    if (!$('ranking').hidden) loadRanking();
+    status('계정을 복구했어요 · ' + userId);
+  } finally {
+    busy = false;
+    controls();
+    if (!restored && reconnectPending) {
+      reconnectPending = false;
+      if (navigator.onLine) connect();
+    }
+  }
+});
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => status('오프라인 저장에 실패했어요.'));
 }
@@ -1127,8 +1029,9 @@ function connect() {
     try { showSettlement(await sync()); }
     catch (e) {
       if (e.error !== 'INSUFFICIENT_RESOURCES') throw e;
-      status(errors[e.error]);
+      status(API_ERRORS[e.error]);
     }
+    if (!$('ranking').hidden) loadRanking();
     await loadInbox();
   });
 }
