@@ -79,6 +79,15 @@ export type LeaderboardResult = {
   totalPlayers: number;
 };
 export type Profile = { nickname: string | null; name: string };
+export type NicknameResult = 'ok' | 'taken' | 'blocked' | 'locked';
+export type NicknameModeration = {
+  /** Most recently changed first. */
+  profiles: { userId: string; nickname: string }[];
+  hasMore: boolean;
+  blocked: string[];
+  locked: string[];
+};
+const MODERATION_PAGE = 100;
 /** Stands in for a removed account. Shorter than the minimum user ID, so nobody can register it. */
 export const DELETED_USER_ID = '-';
 type LeaderboardOptions = { sort?: LeaderboardSort; limit?: number; userId?: string };
@@ -109,7 +118,11 @@ export interface TerrariumStore {
   getRecentDefenses(userId: string, sinceSec: number, limit?: number): BattleRow[];
   getProgress(userId: string, nowSec: number): PlayerProgress;
   getProfile(userId: string): Profile;
-  setNickname(userId: string, nickname: string): boolean;
+  setNickname(userId: string, nickname: string): NicknameResult;
+  listNicknames(query?: string): NicknameModeration;
+  removeNickname(userId: string, nickname: string, lock: boolean): boolean;
+  unblockNickname(nickname: string): void;
+  unlockNickname(userId: string): void;
   deleteAccount(userId: string): void;
   claimBattleReward(battleId: string, userId: string, nowSec?: number):
     { claimed: false } | ({ claimed: true; totals: ResourceCost } & ResourceCost);
@@ -125,6 +138,8 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS profiles (
     user_id TEXT PRIMARY KEY, nickname TEXT NOT NULL, nickname_key TEXT NOT NULL UNIQUE
   );`,
+  `CREATE TABLE IF NOT EXISTS blocked_nicknames (nickname_key TEXT PRIMARY KEY, nickname TEXT NOT NULL);`,
+  `CREATE TABLE IF NOT EXISTS nickname_locks (user_id TEXT PRIMARY KEY);`,
   `CREATE TABLE IF NOT EXISTS creature_care (
     user_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, level INTEGER NOT NULL
   );`,
@@ -180,6 +195,9 @@ export const SNAPSHOT_MIGRATIONS = ['last_raid_at', 'last_auto_raid_at', 'is_bot
 export const INSERT_BOT = `INSERT OR IGNORE INTO terrarium_snapshots
         (user_id, biome_id, power_rating, board_json, last_synced_at, is_bot)
       SELECT ?, ?, ?, ?, ?, 1 WHERE NOT EXISTS (SELECT 1 FROM users WHERE user_id = ?)`;
+
+/** Names that differ only by case or separators count as the same name. */
+const nicknameKey = (nickname: string) => nickname.toLowerCase().replace(/[ _-]/g, '');
 
 function displayName(userId: string, nickname?: string | null): string {
   if (nickname) return nickname;
@@ -242,22 +260,64 @@ export abstract class SqliteStoreBase {
     return { nickname: row?.nickname ?? null, name: displayName(userId, row?.nickname) };
   }
 
-  /** Returns false when another player already holds the name, ignoring case and separators. */
-  setNickname(userId: string, nickname: string): boolean {
-    const key = nickname.toLowerCase().replace(/[ _-]/g, '');
+  setNickname(userId: string, nickname: string): NicknameResult {
+    const key = nicknameKey(nickname);
     return this.atomic(() => {
+      if (this.rows('SELECT 1 FROM nickname_locks WHERE user_id = ?', userId).length) return 'locked';
+      if (this.rows('SELECT 1 FROM blocked_nicknames WHERE nickname_key = ?', key).length) return 'blocked';
       const [taken] = this.rows('SELECT 1 FROM profiles WHERE nickname_key = ? AND user_id != ?', key, userId);
-      if (taken) return false;
-      this.run(`INSERT INTO profiles (user_id, nickname, nickname_key) VALUES (?, ?, ?)
-        ON CONFLICT(user_id) DO UPDATE SET nickname = excluded.nickname, nickname_key = excluded.nickname_key`,
+      if (taken) return 'taken';
+      // Replacing the row gives it a new rowid, which listNicknames uses to show recent changes first.
+      this.run('INSERT OR REPLACE INTO profiles (user_id, nickname, nickname_key) VALUES (?, ?, ?)',
         userId, nickname, key);
+      return 'ok';
+    });
+  }
+
+  listNicknames(query = ''): NicknameModeration {
+    const text = query.trim();
+    // Separators alone leave an empty key, which must not match every nickname.
+    const key = nicknameKey(text) || text;
+    const profiles = this.rows<{ userId: string; nickname: string }>(`
+      SELECT user_id AS userId, nickname FROM profiles
+      WHERE ? = '' OR instr(nickname_key, ?) > 0 OR instr(user_id, ?) > 0
+      ORDER BY rowid DESC LIMIT ?`, text, key, text, MODERATION_PAGE + 1);
+    return {
+      profiles: profiles.slice(0, MODERATION_PAGE),
+      hasMore: profiles.length > MODERATION_PAGE,
+      blocked: this.rows<{ nickname: string }>('SELECT nickname FROM blocked_nicknames ORDER BY rowid DESC')
+        .map((row) => row.nickname),
+      locked: this.rows<{ user_id: string }>('SELECT user_id FROM nickname_locks ORDER BY rowid DESC')
+        .map((row) => row.user_id),
+    };
+  }
+
+  /** Removes the name and bars everyone from reusing it. False if the player has since changed it. */
+  removeNickname(userId: string, nickname: string, lock: boolean): boolean {
+    return this.atomic(() => {
+      const [row] = this.rows<{ nickname: string }>('SELECT nickname FROM profiles WHERE user_id = ?', userId);
+      if (row?.nickname !== nickname) return false;
+      this.run('DELETE FROM profiles WHERE user_id = ?', userId);
+      this.run('INSERT OR IGNORE INTO blocked_nicknames (nickname_key, nickname) VALUES (?, ?)',
+        nicknameKey(nickname), nickname);
+      if (lock) this.run('INSERT OR IGNORE INTO nickname_locks (user_id) VALUES (?)', userId);
       return true;
     });
   }
 
+  unblockNickname(nickname: string) {
+    this.run('DELETE FROM blocked_nicknames WHERE nickname_key = ?', nicknameKey(nickname));
+  }
+
+  unlockNickname(userId: string) {
+    this.run('DELETE FROM nickname_locks WHERE user_id = ?', userId);
+  }
+
   deleteAccount(userId: string) {
     this.atomic(() => {
-      for (const table of ['users', 'terrarium_snapshots', 'soil', 'creature_care', 'player_progress', 'profiles']) {
+      for (const table of [
+        'users', 'terrarium_snapshots', 'soil', 'creature_care', 'player_progress', 'profiles', 'nickname_locks',
+      ]) {
         this.run(`DELETE FROM ${table} WHERE user_id = ?`, userId);
       }
       this.run('DELETE FROM async_battles WHERE attacker_id = ?', userId);

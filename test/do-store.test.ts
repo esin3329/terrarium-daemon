@@ -358,7 +358,12 @@ it('serves read-only Node assets and rejects traversal, escaping links and reser
 it('stores nicknames and deletes accounts on the Durable Object adapter', () => {
   expect(db.createUser('mover', 'hash-1', now)).toBe(true);
   db.syncSnapshot('mover', createStarterBoard(), 100, now);
-  expect(db.setNickname('mover', 'Moss')).toBe(true);
+  expect(db.setNickname('mover', 'Bad')).toBe('ok');
+  expect(db.removeNickname('mover', 'Bad', true)).toBe(true);
+  expect(db.listNicknames()).toEqual({ profiles: [], hasMore: false, blocked: ['Bad'], locked: ['mover'] });
+  expect(db.setNickname('mover', 'Moss')).toBe('locked');
+  db.unlockNickname('mover');
+  expect(db.setNickname('mover', 'Moss')).toBe('ok');
   expect(db.getLeaderboard({ userId: 'mover' }).me?.name).toBe('Moss');
   db.deleteAccount('mover');
   expect(db.findUserIdByTokenHash('hash-1')).toBeUndefined();

@@ -10,7 +10,7 @@ import * as z from 'zod';
 import { ENGINE_VERSION, computePowerRating, resolveAsyncBattle, validateBoard } from '../shared/battle.js';
 import type { TerrariumBoard } from '../shared/types.js';
 import { hydrateBoard, MAX_UNIT_LEVEL, MIN_UNIT_LEVEL, STARTER_BUDGET } from '../shared/units.js';
-import { extractBearerToken, generateGuestUserId, generateToken, hashToken } from './auth.js';
+import { extractBearerToken, generateGuestUserId, generateToken, hashToken, matchesSecret } from './auth.js';
 import { FeedingError, InsufficientResourcesError, type BattleRow, type TerrariumStore } from './store.js';
 
 const UnitSchema = z.object({
@@ -48,6 +48,12 @@ const ClaimSchema = z.object({ battleId: z.guid({ error: ({ input }) => {
 } }) });
 
 const NicknameSchema = z.object({ nickname: z.string().max(64) });
+const RemoveNicknameSchema = z.object({
+  userId: UserId, nickname: z.string().min(1).max(64), lock: z.boolean().default(false),
+});
+const UnblockSchema = z.object({ nickname: z.string().min(1).max(64) });
+const UnlockSchema = z.object({ userId: UserId });
+const MIN_ADMIN_TOKEN_LENGTH = 32;
 const DeleteSchema = z.object({ confirm: z.literal('DELETE') });
 
 const DEFENSE_REPORT_WINDOW_SEC = 24 * 60 * 60;
@@ -90,6 +96,8 @@ export interface AppDeps {
   trustProxy?: boolean;
   /** Enable only when Cloudflare supplies the client IP. */
   trustCloudflare?: boolean;
+  /** Operator secret for /api/admin. The routes answer 404 unless it has at least 32 characters. */
+  adminToken?: string;
   rateLimit?: { windowSec: number; maxRequests: number } | false;
 }
 
@@ -177,9 +185,14 @@ export function createApp({
   raidCooldownSec = Number(process.env.RAID_COOLDOWN_SEC ?? 300),
   trustProxy = process.env.TRUST_PROXY === 'true',
   trustCloudflare = false,
+  adminToken = process.env.ADMIN_TOKEN,
   rateLimit = { windowSec: 60, maxRequests: 60 },
 }: AppDeps) {
   const now = () => Math.floor(nowMs() / 1000);
+  const operatorSecret = adminToken && adminToken.length >= MIN_ADMIN_TOKEN_LENGTH ? adminToken : null;
+  if (adminToken && !operatorSecret) {
+    console.warn(`ADMIN_TOKEN needs at least ${MIN_ADMIN_TOKEN_LENGTH} characters; admin API disabled`);
+  }
   if (!Number.isInteger(raidCooldownSec) || raidCooldownSec < 0) throw new RangeError('Invalid raid cooldown');
   const seed = newSeed ?? (() => crypto.randomInt(1, 2_147_483_647));
   const app = new Hono<{ Variables: { userId: string } }>();
@@ -224,6 +237,38 @@ export function createApp({
     onError: (c) => c.json({ error: 'PAYLOAD_TOO_LARGE' }, 413),
   }));
 
+  app.use('/api/admin/*', async (c, next) => {
+    if (!operatorSecret) return c.json({ error: 'NOT_FOUND' }, 404);
+    const retryAfterSeconds = limit && limit('admin:' + clientIp(c, trustProxy, trustCloudflare), now());
+    if (retryAfterSeconds) {
+      c.header('Retry-After', String(retryAfterSeconds));
+      return c.json({ error: 'RATE_LIMITED', retryAfterSeconds }, 429);
+    }
+    const token = extractBearerToken(c.req.header('authorization'));
+    if (!token || !matchesSecret(token, operatorSecret)) return c.json({ error: 'UNAUTHORIZED' }, 401);
+    c.header('Cache-Control', 'no-store');
+    await next();
+  });
+
+  app.get('/api/admin/nicknames', (c) => c.json({ ok: true, ...db.listNicknames(c.req.query('q')?.slice(0, 64)) }));
+
+  app.post('/api/admin/nicknames/remove', async (c) => {
+    const { userId, nickname, lock } = await readJson<{ userId: string; nickname: string; lock: boolean }>(
+      c.req, RemoveNicknameSchema, {});
+    if (!db.removeNickname(userId, nickname, lock)) return c.json({ error: 'NICKNAME_CHANGED' }, 409);
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/admin/nicknames/unblock', async (c) => {
+    db.unblockNickname((await readJson(c.req, UnblockSchema, {})).nickname);
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/admin/nicknames/unlock', async (c) => {
+    db.unlockNickname((await readJson(c.req, UnlockSchema, {})).userId);
+    return c.json({ ok: true });
+  });
+
   app.use('/api/v1/*', async (c, next) => {
     const guest = c.req.method === 'POST' && c.req.path === '/api/v1/auth/guest';
     const token = guest ? null : extractBearerToken(c.req.header('authorization'));
@@ -257,7 +302,10 @@ export function createApp({
     const userId = c.get('userId');
     const nickname = parseNickname((await readJson(c.req, NicknameSchema, { owner: userId })).nickname);
     if (!nickname) return c.json({ error: 'INVALID_NICKNAME' }, 400);
-    if (!db.setNickname(userId, nickname)) return c.json({ error: 'NICKNAME_TAKEN' }, 409);
+    const result = db.setNickname(userId, nickname);
+    if (result === 'taken') return c.json({ error: 'NICKNAME_TAKEN' }, 409);
+    if (result === 'blocked') return c.json({ error: 'NICKNAME_BLOCKED' }, 400);
+    if (result === 'locked') return c.json({ error: 'NICKNAME_LOCKED' }, 403);
     return c.json({ ok: true, ...db.getProfile(userId) });
   });
 

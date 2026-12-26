@@ -109,6 +109,8 @@ interface Env {
   TERRARIUM: DurableObjectNamespace<TerrariumDO>;
   ASSETS: Fetcher;
   RAID_COOLDOWN_SEC?: string;
+  /** Worker secret: wrangler secret put ADMIN_TOKEN */
+  ADMIN_TOKEN?: string;
 }
 
 export class TerrariumDO extends DurableObject<Env> {
@@ -121,6 +123,7 @@ export class TerrariumDO extends DurableObject<Env> {
       const app = createApp({
         db: store, trustProxy: true, trustCloudflare: true,
         raidCooldownSec: Number(this.env.RAID_COOLDOWN_SEC ?? 60),
+        adminToken: this.env.ADMIN_TOKEN,
       });
       this.backend = { store, app };
     }

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>닉네임 관리 · 테라리움 데몬</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#0f1c15">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="admin.js"></script>
+</head>
+<body>
+<main class="document admin">
+  <h1>닉네임 관리</h1>
+  <form id="login">
+    <label for="token">운영자 비밀값</label>
+    <div class="line account-row">
+      <input id="token" type="password" autocomplete="current-password" required>
+      <button>열기</button>
+    </div>
+  </form>
+  <p id="message" role="status"></p>
+  <div id="panel" hidden>
+    <form id="search">
+      <label for="query">닉네임 또는 게스트 ID 검색</label>
+      <div class="line account-row">
+        <input id="query" type="search" maxlength="64" autocomplete="off">
+        <button>검색</button>
+      </div>
+    </form>
+    <h2>닉네임 <small>최근 변경순</small></h2>
+    <ul id="profiles"></ul>
+    <h2>금지한 이름</h2>
+    <ul id="blocked"></ul>
+    <h2>닉네임 변경을 막은 계정</h2>
+    <ul id="locked"></ul>
+  </div>
+</main>
+</body>
+</html>
