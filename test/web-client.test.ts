@@ -253,7 +253,7 @@ describe('installable web client', () => {
       respondWith: (promise: Promise<unknown>) => { served = promise; },
     });
     await expect(served).resolves.toBe(cacheable);
-    expect(open).toHaveBeenCalledWith('terrarium-daemon-v35');
+    expect(open).toHaveBeenCalledWith('terrarium-daemon-v36');
     expect(put).toHaveBeenCalledOnce();
     const [[cachedRequest, cachedResponse]] = put.mock.calls;
     expect(cachedResponse).toBe(cacheable);
@@ -262,7 +262,8 @@ describe('installable web client', () => {
 
   it('includes guest account backup and restore dialog controls', () => {
     const html = asset('index.html');
-    for (const id of ['backup', 'account-dialog', 'backup-code', 'copy-backup', 'restore-code', 'restore-account', 'account-msg']) {
+    for (const id of ['backup', 'account-dialog', 'backup-code', 'copy-backup', 'restore-code', 'restore-account', 'account-msg',
+      'account-name', 'nickname', 'nickname-save', 'delete-account']) {
       expect(html, id).toContain(`id="${id}"`);
     }
   });
@@ -276,6 +277,7 @@ describe('installable web client', () => {
   });
 
   it('keeps scripts and styles external under the static host CSP', () => {
+    expect(asset('privacy.html')).not.toMatch(/<style\b|<script\b|\sstyle\s*=/i);
     const html = asset('index.html');
     expect(html).toContain('<select id="biome">');
     expect(html).not.toMatch(/<style\b|\s(?:on[\w-]+|style)\s*=/i);
@@ -393,7 +395,7 @@ describe('web static hosting', () => {
       const app = createApp({ db, staticDir: 'public', sharedDir: 'dist/shared' });
       for (const [path, type] of Object.entries({
         '/': 'text/html', '/app.js': 'text/javascript', '/style.css': 'text/css',
-        '/api.js': 'text/javascript', '/goals.js': 'text/javascript', '/replay.js': 'text/javascript',
+        '/privacy.html': 'text/html', '/api.js': 'text/javascript', '/goals.js': 'text/javascript', '/replay.js': 'text/javascript',
         '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript',
         '/shared/battle.js': 'text/javascript', '/shared/units.js': 'text/javascript',
         '/shared/report.js': 'text/javascript', '/shared/biomes.js': 'text/javascript',

@@ -474,7 +474,7 @@ async function loadRanking() {
       const row = node('li');
       row.classList.toggle('self', entry.isSelf);
       const [primary, ...secondary] = stats(entry);
-      row.append(node('b', entry.rank), node('span', entry.isSelf ? '나' : entry.userId),
+      row.append(node('b', entry.rank), node('span', entry.isSelf ? `${entry.name} (나)` : entry.name),
         node('strong', primary), node('small', [getBiome(entry.biomeId).name, ...secondary].join(' · ')));
       rows.append(row);
     }
@@ -567,6 +567,8 @@ async function run(action) {
     await action();
   } catch (e) {
     if (e.status === 401 && e.error === 'UNAUTHORIZED') {
+      // Another tab already changed accounts; adopt it instead of overwriting it with a new guest.
+      if (read('authToken') !== token) return location.reload();
       clearTimeout(editTimer);
       token = inbox = snapshot = null;
       $('receipt').hidden = true;
@@ -730,7 +732,7 @@ function renderInbox() {
   for (const b of list) {
     const row = node('div', undefined, 'line row');
     const win = b.winnerSide === (rewards ? 'ATTACKER' : 'DEFENDER');
-    const info = node('div', `${win ? '승리' : '패배'} · ${rewards ? b.defenderId : b.attackerId}`);
+    const info = node('div', `${win ? '승리' : '패배'} · ${rewards ? b.defenderName ?? b.defenderId : b.attackerName ?? b.attackerId}`);
     info.append(node('small', rewards ? `바이오매스 +${b.reward.biomass} · 포자 +${b.reward.spores}`
       : new Date(b.createdAt * 1000).toLocaleString('ko-KR')));
     const view = node('button', '보기');
@@ -890,6 +892,51 @@ $('backup').addEventListener('click', async () => {
   $('restore-code').value = '';
   $('account-msg').textContent = '';
   if (!$('account-dialog').open) $('account-dialog').showModal();
+  const account = token;
+  try {
+    const profile = await request('account');
+    if (account === token) showProfile(profile);
+  } catch { $('account-msg').textContent = '계정 정보를 불러오지 못했어요.'; }
+});
+
+function showProfile(profile) {
+  $('account-name').textContent = profile.name;
+  $('nickname').value = profile.nickname ?? '';
+}
+
+$('nickname-save').addEventListener('click', async () => {
+  $('nickname-save').disabled = true;
+  try {
+    showProfile(await request('account/nickname', { nickname: $('nickname').value }));
+    $('account-msg').textContent = '닉네임을 저장했어요.';
+    if (!$('ranking').hidden) loadRanking();
+  } catch (e) {
+    $('account-msg').textContent = API_ERRORS[e.error] ?? '닉네임을 저장하지 못했어요. 연결을 확인해 주세요.';
+  } finally {
+    $('nickname-save').disabled = false;
+  }
+});
+
+$('delete-account').addEventListener('click', async () => {
+  if (busy) {
+    $('account-msg').textContent = '다른 작업이 끝난 뒤 다시 시도해 주세요.';
+    return;
+  }
+  if (!confirm('테라리움, 자원, 전투 기록, 닉네임을 모두 삭제할까요? 되돌릴 수 없어요.')) return;
+  busy = true;
+  controls();
+  try {
+    await request('account/delete', { confirm: 'DELETE' });
+  } catch {
+    $('account-msg').textContent = '계정을 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.';
+    busy = false;
+    controls();
+    return;
+  }
+  // Stay busy until the reload so no pending sync can write the old account back.
+  clearTimeout(editTimer);
+  for (const key of ['userId', 'authToken', 'board', 'snapshot', 'guide']) save(key, null);
+  location.reload();
 });
 
 $('copy-backup').addEventListener('click', async () => {

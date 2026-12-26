@@ -9,6 +9,7 @@
     "binding": "ASSETS",
     "run_worker_first": ["/api", "/api/*", "/health"]
   },
+  "observability": { "enabled": true },
   "vars": { "RAID_COOLDOWN_SEC": "60" },
   "durable_objects": {
     "bindings": [{ "name": "TERRARIUM", "class_name": "TerrariumDO" }]

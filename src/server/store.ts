@@ -62,6 +62,7 @@ export type LeaderboardSort = 'power' | 'stability' | 'wins';
 export type LeaderboardEntry = {
   rank: number;
   userId: string;
+  name: string;
   biomeId: string;
   powerRating: number;
   stabilityScore: number;
@@ -77,6 +78,9 @@ export type LeaderboardResult = {
   me: LeaderboardEntry | null;
   totalPlayers: number;
 };
+export type Profile = { nickname: string | null; name: string };
+/** Stands in for a removed account. Shorter than the minimum user ID, so nobody can register it. */
+export const DELETED_USER_ID = '-';
 type LeaderboardOptions = { sort?: LeaderboardSort; limit?: number; userId?: string };
 
 export interface TerrariumStore {
@@ -104,6 +108,9 @@ export interface TerrariumStore {
   getUnclaimedRewards(userId: string, limit?: number): BattleRow[];
   getRecentDefenses(userId: string, sinceSec: number, limit?: number): BattleRow[];
   getProgress(userId: string, nowSec: number): PlayerProgress;
+  getProfile(userId: string): Profile;
+  setNickname(userId: string, nickname: string): boolean;
+  deleteAccount(userId: string): void;
   claimBattleReward(battleId: string, userId: string, nowSec?: number):
     { claimed: false } | ({ claimed: true; totals: ResourceCost } & ResourceCost);
 }
@@ -115,6 +122,9 @@ type Counts = { raids: number; wins: number; claims: number };
 type PlayerProgress = { daily: Counts; lifetime: Counts; resetInSeconds: number };
 
 export const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS profiles (
+    user_id TEXT PRIMARY KEY, nickname TEXT NOT NULL, nickname_key TEXT NOT NULL UNIQUE
+  );`,
   `CREATE TABLE IF NOT EXISTS creature_care (
     user_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, level INTEGER NOT NULL
   );`,
@@ -171,6 +181,13 @@ export const INSERT_BOT = `INSERT OR IGNORE INTO terrarium_snapshots
         (user_id, biome_id, power_rating, board_json, last_synced_at, is_bot)
       SELECT ?, ?, ?, ?, ?, 1 WHERE NOT EXISTS (SELECT 1 FROM users WHERE user_id = ?)`;
 
+function displayName(userId: string, nickname?: string | null): string {
+  if (nickname) return nickname;
+  if (userId === DELETED_USER_ID) return '탈퇴한 플레이어';
+  const bot = /^bot-tier-(\d+)$/.exec(userId);
+  return bot ? `숲지기 봇 ${bot[1]}` : `테라리움 ${userId.slice(-4)}`;
+}
+
 // Both SQLite adapters run the same game rules inside a synchronous transaction.
 export abstract class SqliteStoreBase {
   protected abstract atomic<T>(fn: () => T): T;
@@ -181,11 +198,12 @@ export abstract class SqliteStoreBase {
 
   getLeaderboard({ sort = 'power', limit = 20, userId }: LeaderboardOptions = {}): LeaderboardResult {
     const rows = this.rows<Pick<SnapshotRow, 'user_id' | 'biome_id' | 'power_rating' | 'board_json' | 'last_synced_at'>
-      & { level: number | null; wins: number | null }>(`
-      SELECT s.user_id, s.biome_id, s.power_rating, s.board_json, s.last_synced_at, c.level, p.wins
+      & { level: number | null; wins: number | null; nickname: string | null }>(`
+      SELECT s.user_id, s.biome_id, s.power_rating, s.board_json, s.last_synced_at, c.level, p.wins, n.nickname
       FROM terrarium_snapshots s
       LEFT JOIN creature_care c ON c.user_id = s.user_id
       LEFT JOIN player_progress p ON p.user_id = s.user_id
+      LEFT JOIN profiles n ON n.user_id = s.user_id
       WHERE s.is_bot = 0`);
     const ranked: LeaderboardEntry[] = [];
     for (const row of rows) {
@@ -199,7 +217,7 @@ export abstract class SqliteStoreBase {
       }
       const colonyLevel = row.level ?? 1;
       ranked.push({
-        rank: 0, userId: row.user_id, biomeId: row.biome_id, powerRating: row.power_rating,
+        rank: 0, userId: row.user_id, name: displayName(row.user_id, row.nickname), biomeId: row.biome_id, powerRating: row.power_rating,
         stabilityScore: forestBalance(board, colonyLevel).score,
         totalLevels: board.units.reduce((sum, unit) => sum + unit.level, 0),
         wins: row.wins ?? 0, colonyLevel, lastSyncedAt: row.last_synced_at, isSelf: row.user_id === userId,
@@ -217,6 +235,35 @@ export abstract class SqliteStoreBase {
     const count = Number.isFinite(limit) ? Math.max(1, Math.min(50, Math.trunc(limit))) : 20;
     return { sort, entries: ranked.slice(0, count), me: ranked.find(entry => entry.isSelf) ?? null,
       totalPlayers: ranked.length };
+  }
+
+  getProfile(userId: string): Profile {
+    const [row] = this.rows<{ nickname: string }>('SELECT nickname FROM profiles WHERE user_id = ?', userId);
+    return { nickname: row?.nickname ?? null, name: displayName(userId, row?.nickname) };
+  }
+
+  /** Returns false when another player already holds the name, ignoring case and separators. */
+  setNickname(userId: string, nickname: string): boolean {
+    const key = nickname.toLowerCase().replace(/[ _-]/g, '');
+    return this.atomic(() => {
+      const [taken] = this.rows('SELECT 1 FROM profiles WHERE nickname_key = ? AND user_id != ?', key, userId);
+      if (taken) return false;
+      this.run(`INSERT INTO profiles (user_id, nickname, nickname_key) VALUES (?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET nickname = excluded.nickname, nickname_key = excluded.nickname_key`,
+        userId, nickname, key);
+      return true;
+    });
+  }
+
+  deleteAccount(userId: string) {
+    this.atomic(() => {
+      for (const table of ['users', 'terrarium_snapshots', 'soil', 'creature_care', 'player_progress', 'profiles']) {
+        this.run(`DELETE FROM ${table} WHERE user_id = ?`, userId);
+      }
+      this.run('DELETE FROM async_battles WHERE attacker_id = ?', userId);
+      // Other players still own the reward and replay for attacks on this account.
+      this.run('UPDATE async_battles SET defender_id = ? WHERE defender_id = ?', DELETED_USER_ID, userId);
+    });
   }
 
   getProgress(userId: string, nowSec: number): PlayerProgress {
