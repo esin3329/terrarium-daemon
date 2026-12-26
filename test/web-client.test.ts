@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { Script } from 'node:vm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/server/app.js';
@@ -31,7 +31,8 @@ const sounds = ['place', 'upgrade', 'attack', 'reflect', 'win', 'loss', 'claim']
 
 // The precache list the service worker must publish, in order.
 const precacheShell = [
-  './', './index.html', './style.css', './app.js', './habitat.js',
+  './', './index.html', './style.css', './app.js',
+  './api.js', './goals.js', './replay.js', './habitat.js',
   './battle-stage.js', './climate.js', './pixel-creatures.js', './sfx.js',
   './manifest.webmanifest', './favicon.svg',
   './icons/icon-192.png', './icons/apple-touch-icon.png',
@@ -72,6 +73,35 @@ function jpegDimensions(jpeg: Buffer) {
   }
   throw new Error('Missing JPEG frame');
 }
+
+describe('web API helpers', () => {
+  const modulePath = '../public/api.js';
+  const token = 'a'.repeat(41) + '_-';
+
+  it('round-trips backup codes with surrounding clipboard whitespace', async () => {
+    const { formatBackupCode, parseBackupCode } = await import(modulePath);
+    const code = formatBackupCode('guest', token);
+    expect(code).toBe('td1:guest:' + token);
+    expect(parseBackupCode(' ' + code + '\n')).toEqual({ userId: 'guest', token });
+  });
+
+  it('rejects malformed account IDs, versions and tokens', async () => {
+    const { parseBackupCode } = await import(modulePath);
+    for (const id of ['ab', 'a'.repeat(65), 'a b', 'a:b']) {
+      expect(parseBackupCode('td1:' + id + ':' + token)).toBeNull();
+    }
+    for (const code of ['td2:abc:' + token, 'td1:abc:' + token.slice(1), 'td1:abc:' + token + 'a',
+      'td1:abc:' + token.slice(1) + '+']) {
+      expect(parseBackupCode(code)).toBeNull();
+    }
+  });
+
+  it('preserves Korean API errors', async () => {
+    const { API_ERRORS } = await import(modulePath);
+    expect(API_ERRORS.RAID_COOLDOWN).toBe('다음 침공까지 기다려 주세요.');
+    expect(API_ERRORS.INVALID_BOARD).toBe('배치를 확인해 주세요.');
+  });
+});
 
 describe('installable web client', () => {
   it('changes forest light, weather and growth at their boundaries and respects overrides', async () => {
@@ -195,7 +225,7 @@ describe('installable web client', () => {
     expect(bytes).toBeLessThan(1.3 * 1024 * 1024);
   });
 
-  it('caches a deferred heavy asset on demand into the v31 cache', async () => {
+  it('caches a deferred heavy asset on demand into the v32 cache', async () => {
     const origin = 'https://example.test';
     const events: Record<string, (event: unknown) => void> = {};
     // Node's `new Response()` reports type 'default'; a real basic fetch reports 'basic'.
@@ -214,7 +244,7 @@ describe('installable web client', () => {
       respondWith: (promise: Promise<unknown>) => { served = promise; },
     });
     await expect(served).resolves.toBe(cacheable);
-    expect(open).toHaveBeenCalledWith('terrarium-daemon-v31');
+    expect(open).toHaveBeenCalledWith('terrarium-daemon-v32');
     expect(put).toHaveBeenCalledOnce();
     const [[cachedRequest, cachedResponse]] = put.mock.calls;
     expect(cachedResponse).toBe(cacheable);
@@ -233,8 +263,8 @@ describe('installable web client', () => {
     expect(html).not.toMatch(/<style\b|\s(?:on[\w-]+|style)\s*=/i);
     expect(html.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi))
       .toEqual(['<script type="module" src="app.js"></script>']);
-    for (const script of ['app.js', 'pixel-creatures.js', 'sfx.js', 'habitat.js', 'battle-stage.js', 'climate.js']) {
-      expect(asset(script), script).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
+    for (const script of readdirSync('public').filter(file => file.endsWith('.js'))) {
+      expect(asset(script), script).not.toMatch(/\.style\s*\.|\.innerHTML\b|\.onclick\s*=/);
     }
   });
 
@@ -293,6 +323,7 @@ describe('web static hosting', () => {
       const app = createApp({ db, staticDir: 'public', sharedDir: 'dist/shared' });
       for (const [path, type] of Object.entries({
         '/': 'text/html', '/app.js': 'text/javascript', '/style.css': 'text/css',
+        '/api.js': 'text/javascript', '/goals.js': 'text/javascript', '/replay.js': 'text/javascript',
         '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript',
         '/shared/battle.js': 'text/javascript', '/shared/units.js': 'text/javascript',
         '/shared/report.js': 'text/javascript',

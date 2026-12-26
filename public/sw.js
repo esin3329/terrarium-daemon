@@ -1,10 +1,11 @@
-const CACHE = 'terrarium-daemon-v31';
+const CACHE = 'terrarium-daemon-v32';
 // Only the app shell plus the default (tier-1) visual set is precached. Heavy and
 // situational assets (night/sun-gate backgrounds, tier-2/3 sprites, opt-in pixel
 // illustration styles, slash/reflect VFX, large icons, screenshots) stay on disk
 // and are cached on demand by the networkFirst handler below.
 const SHELL = [
-  './', './index.html', './style.css', './app.js', './habitat.js',
+  './', './index.html', './style.css', './app.js',
+  './api.js', './goals.js', './replay.js', './habitat.js',
   './battle-stage.js', './climate.js', './pixel-creatures.js', './sfx.js',
   './manifest.webmanifest', './favicon.svg',
   './icons/icon-192.png', './icons/apple-touch-icon.png',
