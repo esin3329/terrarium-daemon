@@ -253,7 +253,7 @@ describe('installable web client', () => {
       respondWith: (promise: Promise<unknown>) => { served = promise; },
     });
     await expect(served).resolves.toBe(cacheable);
-    expect(open).toHaveBeenCalledWith('terrarium-daemon-v36');
+    expect(open).toHaveBeenCalledWith('terrarium-daemon-v37');
     expect(put).toHaveBeenCalledOnce();
     const [[cachedRequest, cachedResponse]] = put.mock.calls;
     expect(cachedResponse).toBe(cacheable);
@@ -277,6 +277,8 @@ describe('installable web client', () => {
   });
 
   it('keeps scripts and styles external under the static host CSP', () => {
+    expect(asset('admin.js')).not.toMatch(/\.style\s*\.|\.innerHTML\b/);
+    expect(asset('admin.html')).not.toMatch(/<style\b|\s(?:on[\w-]+|style)\s*=/i);
     expect(asset('privacy.html')).not.toMatch(/<style\b|<script\b|\sstyle\s*=/i);
     const html = asset('index.html');
     expect(html).toContain('<select id="biome">');
@@ -395,7 +397,7 @@ describe('web static hosting', () => {
       const app = createApp({ db, staticDir: 'public', sharedDir: 'dist/shared' });
       for (const [path, type] of Object.entries({
         '/': 'text/html', '/app.js': 'text/javascript', '/style.css': 'text/css',
-        '/privacy.html': 'text/html', '/api.js': 'text/javascript', '/goals.js': 'text/javascript', '/replay.js': 'text/javascript',
+        '/privacy.html': 'text/html', '/admin.html': 'text/html', '/admin.js': 'text/javascript', '/api.js': 'text/javascript', '/goals.js': 'text/javascript', '/replay.js': 'text/javascript',
         '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript',
         '/shared/battle.js': 'text/javascript', '/shared/units.js': 'text/javascript',
         '/shared/report.js': 'text/javascript', '/shared/biomes.js': 'text/javascript',

@@ -59,4 +59,6 @@ export const API_ERRORS = {
   INVALID_BOARD: '배치를 확인해 주세요.',
   INVALID_NICKNAME: '닉네임은 한글·영문·숫자 2~12자로 정해 주세요. 운영자를 연상시키는 이름은 쓸 수 없어요.',
   NICKNAME_TAKEN: '이미 사용 중인 닉네임이에요.',
+  NICKNAME_BLOCKED: '사용할 수 없는 닉네임이에요. 다른 이름을 골라 주세요.',
+  NICKNAME_LOCKED: '운영 규칙에 따라 이 계정은 닉네임을 바꿀 수 없어요.',
 };

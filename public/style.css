@@ -847,3 +847,12 @@ nav button[aria-pressed=true] { background: #123c31; border-color: #97efb0; box-
 .document { max-width: 680px; margin: 0 auto; padding: 24px 18px 48px; line-height: 1.7 }
 .document h1 { font-size: 22px }
 .document h2 { font-size: 16px; margin-top: 28px }
+
+/* Operator page */
+.admin form { margin-top: 16px }
+.admin label { display: block; margin-bottom: 6px; font-size: 13px }
+.admin ul { list-style: none; padding: 0 }
+.admin li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line) }
+.admin li span { flex: 1 1 160px; overflow-wrap: anywhere }
+.admin li span small { display: block }
+.admin #message { min-height: 1.7em; color: var(--gold) }
