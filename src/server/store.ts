@@ -63,6 +63,7 @@ export interface TerrariumStore {
   createUser(userId: string, tokenHash: string, createdAt: number): boolean;
   findUserIdByTokenHash(tokenHash: string): string | undefined;
   getSnapshot(userId: string): SnapshotRow | undefined;
+  getAccountState(userId: string): { row: SnapshotRow; soil: Soil; care: Care } | undefined;
   syncSnapshot(userId: string, board: TerrariumBoard, powerRating: number, nowSec: number, feed?: Feed):
     { offlineYield: OfflineYield; row: SnapshotRow; soil: Soil; care: Care };
   seedBotSnapshots(nowSec: number): number;
@@ -186,6 +187,18 @@ export abstract class SqliteStoreBase {
 
   getSnapshot(userId: string): SnapshotRow | undefined {
     return this.rows<SnapshotRow>('SELECT * FROM terrarium_snapshots WHERE user_id = ?', userId)[0];
+  }
+
+  getAccountState(userId: string): { row: SnapshotRow; soil: Soil; care: Care } | undefined {
+    return this.atomic(() => {
+      const row = this.getSnapshot(userId);
+      if (!row) return undefined;
+      const soil = this.rows<Soil>('SELECT leaves, organic, nutrients FROM soil WHERE user_id = ?', userId)[0]
+        ?? { leaves: 0, organic: 0, nutrients: 0 };
+      const care = this.rows<Care>('SELECT revision, level FROM creature_care WHERE user_id = ?', userId)[0]
+        ?? { revision: 0, level: 1 };
+      return { row, soil, care };
+    });
   }
 
   syncSnapshot(userId: string, board: TerrariumBoard, powerRating: number, nowSec: number, feed?: Feed) {

@@ -1080,6 +1080,145 @@ $('install').addEventListener('click', async () => {
   installPrompt = null;
   await prompt.prompt();
 });
+
+const BACKUP_CODE_RE = /^td1:([^:\s]{3,64}):([A-Za-z0-9_-]{43})$/;
+
+$('backup').addEventListener('click', async () => {
+  if (!token || !userId) await run(async () => {});
+  if (!token || !userId) return status('먼저 온라인에서 계정에 연결해 주세요.');
+  $('backup-code').value = `td1:${userId}:${token}`;
+  $('restore-code').value = '';
+  $('account-msg').textContent = '';
+  if (!$('account-dialog').open) $('account-dialog').showModal();
+});
+
+$('copy-backup').addEventListener('click', async () => {
+  const input = $('backup-code');
+  const code = input.value;
+  if (!code) return;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(code);
+    } else {
+      input.select();
+      if (!document.execCommand?.('copy')) throw new Error('copy failed');
+    }
+    $('account-msg').textContent = '백업 코드를 복사했어요.';
+  } catch {
+    try {
+      input.focus();
+      input.select();
+      if (document.execCommand?.('copy')) {
+        $('account-msg').textContent = '백업 코드를 복사했어요.';
+        return;
+      }
+    } catch { /* Fall through to manual hint. */ }
+    $('account-msg').textContent = '자동 복사에 실패했어요. 코드를 직접 선택해 복사해 주세요.';
+  }
+});
+
+$('restore-account').addEventListener('click', async () => {
+  const match = $('restore-code').value.trim().match(BACKUP_CODE_RE);
+  if (!match) {
+    $('account-msg').textContent = '올바른 백업 코드 형식(td1:ID:토큰)이 아니에요.';
+    return;
+  }
+  if (busy) {
+    $('account-msg').textContent = '다른 작업이 끝난 뒤 다시 시도해 주세요.';
+    return;
+  }
+  if (!navigator.onLine) {
+    $('account-msg').textContent = '오프라인 상태에서는 계정을 불러올 수 없어요.';
+    return;
+  }
+  const [, candidateUserId, candidateToken] = match;
+  busy = true;
+  controls();
+  let restored = false;
+  try {
+    const started = performance.now();
+    let res;
+    try {
+      res = await fetch('/api/v1/terrarium', {
+        headers: { Authorization: 'Bearer ' + candidateToken },
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch {
+      $('account-msg').textContent = '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';
+      return;
+    }
+    let data = null;
+    try { data = await res.json(); } catch { /* Invalid JSON treated as invalid account code. */ }
+    if (!res.ok || !data?.ok || data.userId !== candidateUserId) {
+      $('account-msg').textContent = '유효하지 않거나 만료된 계정 코드예요.';
+      return;
+    }
+
+    clearTimeout(editTimer);
+    undoBoard = null;
+    placing = null;
+    moving = null;
+    $('receipt').hidden = true;
+    clearReplay();
+    userId = data.userId;
+    token = candidateToken;
+    save('userId', userId);
+    save('authToken', token);
+    inbox = null;
+    renderInbox();
+    restored = true;
+    reconnectPending = false;
+
+    const receivedAtMs = Date.now();
+    if (data.hasSnapshot) {
+      const ageMs = Number.isSafeInteger(data.syncedAtMs) && Number.isSafeInteger(data.syncedAt)
+        ? Math.max(0, data.syncedAtMs - data.syncedAt * 1000) : 0;
+      const roundTripMs = performance.now() - started;
+      const latencyMs = roundTripMs >= 0 && roundTripMs < 2000 ? Math.round(roundTripMs) : 0;
+      const idleOriginMs = Math.round(receivedAtMs - ageMs - latencyMs);
+      board = hydrateBoard(data.board);
+      boardRevision++;
+      syncedRevision = boardRevision;
+      totals = data.totals;
+      snapshot = {
+        userId, board, soil: data.soil, care: data.care,
+        syncedAt: data.syncedAt, receivedAtMs, idleOriginMs,
+      };
+      save('board', JSON.stringify(board));
+      persistSnapshot();
+      updateCooldown(data.raidCooldownSeconds);
+      if (data.progress) renderGoals(data.progress);
+      scheduleHud();
+      renderBoard();
+    } else {
+      board = createStarterBoard();
+      boardRevision++;
+      syncedRevision = -1;
+      snapshot = null;
+      totals = STARTER_BUDGET;
+      cooldown = 0;
+      save('board', JSON.stringify(board));
+      save('snapshot', null);
+      if (data.progress) renderGoals(data.progress);
+      scheduleHud();
+      renderBoard();
+      try { await sync(); } catch { /* Account restored; sync can retry later. */ }
+    }
+    try { await loadInbox(); } catch { /* Inbox can refresh on demand. */ }
+    $('backup-code').value = `td1:${userId}:${token}`;
+    $('restore-code').value = '';
+    $('account-msg').textContent = '';
+    $('account-dialog').close();
+    status('계정을 복구했어요 · ' + userId);
+  } finally {
+    busy = false;
+    controls();
+    if (!restored && reconnectPending) {
+      reconnectPending = false;
+      if (navigator.onLine) connect();
+    }
+  }
+});
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => status('오프라인 저장에 실패했어요.'));
 }

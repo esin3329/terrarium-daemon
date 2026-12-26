@@ -778,3 +778,18 @@ nav button[aria-pressed=true] { background: #123c31; border-color: #97efb0; box-
     34% { translate: -38% 8%; rotate: -7deg }
   }
 }
+
+#backup { margin-top: 8px }
+#account-dialog { width: min(460px,92vw) }
+#account-dialog label { display: block; margin: 14px 0 6px; font-size: 13px; font-weight: 600; color: #c9f6cb }
+#account-dialog small { display: block; margin-top: 6px; line-height: 1.45 }
+.account-row { align-items: stretch }
+.account-row input {
+  flex: 1; min-width: 0; background: #0b1610; border: 1px solid #355641; border-radius: 8px;
+  color: #ecfff1; font: inherit; font-size: 13px; padding: 8px 10px;
+}
+.account-row input:focus { border-color: #70c792; outline: none }
+.account-row input:focus-visible { outline: 2px solid #fff; outline-offset: 2px }
+#account-msg { min-height: 1.5em; margin: 12px 0 8px; font-size: 13px; color: #b7e8c4 }
+#account-msg:empty { margin: 8px 0 }
+#account-dialog form button { width: 100%; margin-top: 4px }

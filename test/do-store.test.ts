@@ -133,6 +133,24 @@ describe('Durable Object SQLite contract', () => {
     });
   });
 
+  it('reads account state without mutating snapshots across reopens', () => {
+    expect(db.getAccountState('alice')).toBeUndefined();
+    const board = createStarterBoard();
+    db.syncSnapshot('alice', board, 100, now);
+    now += 120;
+    const synced = db.syncSnapshot('alice', board, 100, now, { role: 'DECOMPOSER', revision: 0 });
+    const reopened = new DoTerrariumStore(storage(sql));
+    now += 300;
+    const state = reopened.getAccountState('alice');
+    expect(state).toEqual({
+      row: synced.row,
+      soil: synced.soil,
+      care: { revision: 1, level: 2 },
+    });
+    expect(state?.soil.nutrients).toBe(120);
+    expect(reopened.getAccountState('alice')).toEqual(state);
+  });
+
   it('credits offline production once and rolls back an unaffordable sync', async () => {
     const token = await guest();
     const sync = (board = boardA) => post('terrarium/sync', { board }, token);
