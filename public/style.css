@@ -565,6 +565,20 @@ nav svg { width: 1.42em; height: 1.42em }
 nav button[aria-pressed=true] { background: #123c31; border-color: #97efb0; box-shadow: inset 0 0 14px #39ff862d }
 #raid { color: #ffbf82; background: linear-gradient(#552c1f,#341d17); border-color: #d8804e }
 #inbox.unread::after { content: ''; width: 7px; height: 7px; background: #ffc265; border-radius: 50% }
+#codex-progress, .tiers, .rank-tabs { display: flex; align-items: center; gap: 8px; margin-top: 12px }
+#codex-progress { margin-bottom: 16px; color: #aeeba1 }
+#codex-bar { flex: 1; min-width: 0; accent-color: #97efb0 }
+.tiers span { padding: 4px 8px; border: 1px dashed #557568; color: #abc3b7; border-radius: 20px; font-size: 13px }
+.tiers .found, .rank-tabs [aria-pressed=true], #rank-me, #rank-rows .self {
+  background: #123c31; color: #bcf7c7; border: 1px solid #65a981
+}
+.rank-tabs button { flex: 1 }
+#rank-me, #rank-rows li { padding: 12px; border-radius: 12px }
+#rank-rows { padding: 0; display: grid; gap: 6px; list-style: none }
+#rank-rows li { display: grid; grid-template-columns: 3ch 1fr auto; gap: 4px 10px; background: #081c16 }
+#rank-rows span { overflow-wrap: anywhere }
+#rank-rows strong { color: #ffdf98 }
+#rank-rows small { grid-column: 2 / -1; color: #bfcec0; overflow-wrap: anywhere }
 #species { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
 #species article { border-radius: 12px; padding: 16px; background: #081c16 }
 #species img { float: left; width: 25%; height: 56px; object-fit: contain; margin-right: 14px }

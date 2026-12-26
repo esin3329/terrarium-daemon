@@ -96,6 +96,20 @@ describe('web API helpers', () => {
     }
   });
 
+  it('loads rankings with a Bearer GET and no request body', async () => {
+    const { fetchLeaderboard } = await import(modulePath);
+    const fetch = vi.fn(async () => Response.json({ ok: true, entries: [] }));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      await fetchLeaderboard('wins', token);
+      expect(fetch).toHaveBeenCalledWith('/api/v1/leaderboard?sort=wins&limit=20', expect.objectContaining({
+        method: 'GET', headers: { Authorization: 'Bearer ' + token }, body: undefined,
+      }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('preserves Korean API errors', async () => {
     const { API_ERRORS } = await import(modulePath);
     expect(API_ERRORS.RAID_COOLDOWN).toBe('다음 침공까지 기다려 주세요.');
@@ -225,7 +239,7 @@ describe('installable web client', () => {
     expect(bytes).toBeLessThan(1.3 * 1024 * 1024);
   });
 
-  it('caches a deferred heavy asset on demand into the v32 cache', async () => {
+  it('caches a deferred heavy asset on demand into the v33 cache', async () => {
     const origin = 'https://example.test';
     const events: Record<string, (event: unknown) => void> = {};
     // Node's `new Response()` reports type 'default'; a real basic fetch reports 'basic'.
@@ -244,7 +258,7 @@ describe('installable web client', () => {
       respondWith: (promise: Promise<unknown>) => { served = promise; },
     });
     await expect(served).resolves.toBe(cacheable);
-    expect(open).toHaveBeenCalledWith('terrarium-daemon-v32');
+    expect(open).toHaveBeenCalledWith('terrarium-daemon-v33');
     expect(put).toHaveBeenCalledOnce();
     const [[cachedRequest, cachedResponse]] = put.mock.calls;
     expect(cachedResponse).toBe(cacheable);
@@ -258,13 +272,21 @@ describe('installable web client', () => {
     }
   });
 
+  it('exposes ranking controls and codex progress', () => {
+    const html = asset('index.html');
+    for (const id of ['ranking', 'rank-btn', 'rank-refresh', 'rank-power', 'rank-stability', 'rank-wins',
+      'rank-rows', 'rank-me', 'codex-progress', 'codex-count', 'codex-bar']) {
+      expect(html).toContain(`id="${id}"`);
+    }
+  });
+
   it('keeps scripts and styles external under the static host CSP', () => {
     const html = asset('index.html');
     expect(html).not.toMatch(/<style\b|\s(?:on[\w-]+|style)\s*=/i);
     expect(html.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi))
       .toEqual(['<script type="module" src="app.js"></script>']);
     for (const script of readdirSync('public').filter(file => file.endsWith('.js'))) {
-      expect(asset(script), script).not.toMatch(/\.style\s*\.|\.innerHTML\b|\.onclick\s*=/);
+      expect(asset(script), script).not.toMatch(/\.style\s*\.|\.innerHTML\b|\.onclick\s*=(?!=)|<style\b|\s(?:on[\w-]+|style)\s*=(?!=)/i);
     }
   });
 

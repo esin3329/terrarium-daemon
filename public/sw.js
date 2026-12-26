@@ -1,4 +1,4 @@
-const CACHE = 'terrarium-daemon-v32';
+const CACHE = 'terrarium-daemon-v33';
 // Only the app shell plus the default (tier-1) visual set is precached. Heavy and
 // situational assets (night/sun-gate backgrounds, tier-2/3 sprites, opt-in pixel
 // illustration styles, slash/reflect VFX, large icons, screenshots) stay on disk

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import {
-  advanceSoil, calculateOfflineYield, computePowerRating, FEED_REWARDS, FOOD_COST, SOIL_SCALE, type Soil,
+  advanceSoil, calculateOfflineYield, computePowerRating, forestBalance, FEED_REWARDS, FOOD_COST, SOIL_SCALE, type Soil,
 } from '../shared/battle.js';
 import { createStarterBoard, createUnit, getBoardCost, hydrateBoard, STARTER_BUDGET } from '../shared/units.js';
 import type { AsyncBattleOutcome, OfflineYield, ResourceCost, TerrariumBoard } from '../shared/types.js';
@@ -58,7 +58,29 @@ type RaidResult = { status: 'no_opponent' } | {
   outcome: AsyncBattleOutcome;
 };
 
+export type LeaderboardSort = 'power' | 'stability' | 'wins';
+export type LeaderboardEntry = {
+  rank: number;
+  userId: string;
+  biomeId: string;
+  powerRating: number;
+  stabilityScore: number;
+  totalLevels: number;
+  wins: number;
+  colonyLevel: number;
+  lastSyncedAt: number;
+  isSelf: boolean;
+};
+export type LeaderboardResult = {
+  sort: LeaderboardSort;
+  entries: LeaderboardEntry[];
+  me: LeaderboardEntry | null;
+  totalPlayers: number;
+};
+type LeaderboardOptions = { sort?: LeaderboardSort; limit?: number; userId?: string };
+
 export interface TerrariumStore {
+  getLeaderboard(options?: LeaderboardOptions): LeaderboardResult;
   readonly driver: string;
   ping(): boolean;
   close(): void;
@@ -156,6 +178,46 @@ export abstract class SqliteStoreBase {
   protected abstract run(sql: string, ...values: (string | number)[]): void;
   protected abstract botInserter(): (...values: (string | number)[]) => number;
   protected abstract saveBattle(row: Omit<BattleRow, 'reward_claimed'>): void;
+
+  getLeaderboard({ sort = 'power', limit = 20, userId }: LeaderboardOptions = {}): LeaderboardResult {
+    const rows = this.rows<Pick<SnapshotRow, 'user_id' | 'biome_id' | 'power_rating' | 'board_json' | 'last_synced_at'>
+      & { level: number | null; wins: number | null }>(`
+      SELECT s.user_id, s.biome_id, s.power_rating, s.board_json, s.last_synced_at, c.level, p.wins
+      FROM terrarium_snapshots s
+      LEFT JOIN creature_care c ON c.user_id = s.user_id
+      LEFT JOIN player_progress p ON p.user_id = s.user_id
+      WHERE s.is_bot = 0`);
+    const ranked: LeaderboardEntry[] = [];
+    for (const row of rows) {
+      let board: TerrariumBoard;
+      try {
+        board = hydrateBoard(JSON.parse(row.board_json));
+        if (!board.units.every(unit => Number.isInteger(unit.level))) continue;
+      } catch {
+        // A corrupt snapshot should not prevent other players from ranking.
+        continue;
+      }
+      const colonyLevel = row.level ?? 1;
+      ranked.push({
+        rank: 0, userId: row.user_id, biomeId: row.biome_id, powerRating: row.power_rating,
+        stabilityScore: forestBalance(board, colonyLevel).score,
+        totalLevels: board.units.reduce((sum, unit) => sum + unit.level, 0),
+        wins: row.wins ?? 0, colonyLevel, lastSyncedAt: row.last_synced_at, isSelf: row.user_id === userId,
+      });
+    }
+    ranked.sort((a, b) => {
+      const power = b.powerRating - a.powerRating;
+      const stability = b.stabilityScore - a.stabilityScore;
+      const wins = b.wins - a.wins;
+      const primary = sort === 'wins' ? wins : sort === 'stability' ? stability : power;
+      return primary || power || stability || wins || b.lastSyncedAt - a.lastSyncedAt ||
+        (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0);
+    });
+    ranked.forEach((entry, i) => { entry.rank = i + 1; });
+    const count = Number.isFinite(limit) ? Math.max(1, Math.min(50, Math.trunc(limit))) : 20;
+    return { sort, entries: ranked.slice(0, count), me: ranked.find(entry => entry.isSelf) ?? null,
+      totalPlayers: ranked.length };
+  }
 
   getProgress(userId: string, nowSec: number): PlayerProgress {
     const day = missionDay(nowSec);

@@ -1,5 +1,5 @@
 import { MAX_OFFLINE_SECONDS } from './shared/battle.js';
-import { showPanel } from './habitat.js';
+import { codexCount, showPanel } from './habitat.js';
 import { readPref } from './api.js';
 
 const guideSteps = [
@@ -50,6 +50,11 @@ export function createGuide({ $, save }) {
 
 export function createGoals({ $, node, fmt }) {
   let resetTimer;
+  let summary = '';
+  function updateSummary() {
+    $('goal-summary').textContent = summary + ` · 도감 ${codexCount()}/12`;
+  }
+  document.addEventListener('codexchange', updateSummary);
   function cancelReset() {
     clearTimeout(resetTimer);
   }
@@ -77,7 +82,8 @@ export function createGoals({ $, node, fmt }) {
     }
     const done = list('daily', missions, daily);
     const unlocked = list('badges', badges, lifetime);
-    $('goal-summary').textContent = `일일 미션 ${done}/${missions.length} · 업적 배지 ${unlocked}/${badges.length}`;
+    summary = `일일 미션 ${done}/${missions.length} · 업적 배지 ${unlocked}/${badges.length}`;
+    updateSummary();
     $('goals').hidden = false;
     if (resetInSeconds > 0) {
       resetTimer = setTimeout(() => renderGoals({
