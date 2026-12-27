@@ -75,7 +75,7 @@ header { position: fixed; z-index: 4; top: 16px; left: 24px; right: var(--right)
 header > * { pointer-events: auto }
 h1 { display: flex; align-items: center; gap: 9px; font-size: 17px; line-height: 1.15; letter-spacing: -.03em; width: min-content; word-break: keep-all }
 h1 img { width: 38px }
-[data-light=day] h1 { color: #0f2b2a }
+header h1 { padding: 8px 14px 8px 8px; border-radius: 10px; background: var(--bg); color: var(--ink); box-shadow: var(--shade) }
 .hud { display: flex; background: var(--bg); border-radius: 10px; box-shadow: var(--shade) }
 .metric { display: grid; grid-template-columns: auto auto; align-items: baseline; gap: 0 7px; padding: 7px 16px 8px; border-left: 1px solid var(--line); color: var(--tint) }
 .metric:first-child { border: 0 }
@@ -262,7 +262,7 @@ dialog > * + * { margin-top: 10px } dialog form button { width: 100% } #income {
 #account-msg { min-height: 1.5em; font-size: 14px; color: var(--verdigris) } #delete-account { margin-top: 8px } a { color: var(--verdigris) }
 
 .compact { --right: 40px !important }
-@media (max-width: 1180px) { .metric { padding-inline: 11px } .metric small { display: none } h1 { font-size: 0; gap: 0 } }
+@media (max-width: 1180px) { .metric { padding-inline: 11px } .metric small { display: none } header h1 { font-size: 0; gap: 0; padding: 3px 6px } }
 @media (max-width: 960px) { :root { --right: 336px } .layout { width: 304px } .layout > section { padding: 15px } .metric span { display: none } .metric { align-items: center } nav button { min-width: 50px; font-size: 12px; padding-inline: 4px } #raid { min-width: 64px } .controls { grid-template-columns: 1fr 1fr } }
 /* Phones held upright: panels become a sheet, the dock becomes a tab bar. */
 @media (max-width: 699px) {
@@ -286,7 +286,7 @@ dialog > * + * { margin-top: 10px } dialog form button { width: 100% } #income {
   #battle-call { font-size: 13px } #palette img { width: 56px; height: 56px } #palette small { display: none } #preview { min-height: 1.5em } .layout > section { gap: 11px }
   #log { height: 84px } #board { width: 96% }
 }
-@media (max-height: 560px) and (min-width: 600px) { :root { --bottom: 70px; --top: 66px } .metric small { display: none } nav { bottom: 6px } nav button { flex-direction: row; min-height: 42px } .layout { top: 8px; bottom: 8px } header { top: 8px } .feedback { top: 62px } }
+@media (max-height: 560px) and (min-width: 600px) { :root { --bottom: 70px; --top: 66px } .metric small { display: none } nav { bottom: 6px } nav button { flex-direction: row; min-height: 42px } .layout { top: 8px; bottom: 8px } header { top: 8px } .feedback { top: 62px } #inbox.unread::after { right: auto; left: 22px } #guide { left: auto; right: 16px; bottom: 16px; max-width: 290px } }
 
 @media (prefers-reduced-motion: no-preference) {
   .layout > section { animation: panel-in .26s ease-out }

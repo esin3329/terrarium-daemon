@@ -63,7 +63,6 @@ body[data-biome="titan-grove"] .atmosphere {
   @keyframes sway { from { rotate: -12deg } to { rotate: 14deg } }
   @keyframes pollen { to { background-position: 0 -97px } }
 }
-}
 .resident, .resident[aria-pressed=true] {
   position: absolute; background: transparent; border: 0; padding: 0; box-shadow: none;
   display: flex; align-items: flex-end; gap: 0; filter: drop-shadow(0 4px 2px #190c18a8)
@@ -73,7 +72,7 @@ body[data-biome="titan-grove"] .atmosphere {
 .resident img { display: block; width: 100%; flex: none; transform-origin: bottom center }
 .resident[data-role=PRODUCER] { left: 9%; bottom: 50%; width: 8% }
 .resident[data-role=GUARDIAN] { left: 69%; bottom: 45%; width: 14% }
-.resident[data-role=PREDATOR] { left: 58%; bottom: 78%; width: 19% }
+.resident[data-role=PREDATOR] { left: 58%; bottom: 64%; width: 19% }
 .resident[data-role=DECOMPOSER] { left: 43%; bottom: 18%; width: 12% }
 .resident img + img { position: absolute; left: 94%; bottom: -5%; width: 63%; animation-delay: -1s }
 .resident[data-role=PRODUCER] img + img { left: 122%; bottom: -17%; width: 85% }
@@ -238,6 +237,7 @@ body[data-biome="titan-grove"] .atmosphere {
   }
 }
 /* Battle without 3D */
+.resident:is(:hover,:active):enabled { border: 0 }
 body:not(.in3d) #battlefield { background: #173433 url("assets/bg/sun-gate.webp") center / cover no-repeat; border-radius: 20px; overflow: hidden }
 .in3d :is(.squad,.shot,.fighter) { display: none }
 .squad { position: absolute; top: 30%; bottom: 14%; width: 42%; display: grid;

@@ -107,7 +107,7 @@ export async function createForest(habitat, { pick, lost }) {
     aim(c);
   }
   const touched = () => { trip = null; view = null; mark(); };
-  controls.addEventListener('start', () => { touched(); busyUntil = Infinity; });
+  controls.addEventListener('start', () => { busyUntil = Infinity; });
   controls.addEventListener('end', () => { busyUntil = performance.now() + 700; });
   controls.addEventListener('change', () => { dirty = true; });
   canvas.addEventListener('keydown', e => {
@@ -140,6 +140,9 @@ export async function createForest(habitat, { pick, lost }) {
     if (!tapped) return;
     if (mode === 'codex') exhibit.tap(tapped); else pick(tapped.role, tapped.id);
   });
+  // A tap must not stop the camera halfway; only a real drag or zoom takes over from it.
+  canvas.addEventListener('pointermove', e => { if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) >= 7) touched(); });
+  canvas.addEventListener('wheel', touched, { passive: true });
   canvas.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && !e.buttons) canvas.classList.toggle('over-creature', !!hit(e)); });
 
   /* ---------- content ---------- */
@@ -235,7 +238,7 @@ export async function createForest(habitat, { pick, lost }) {
     controls.update();
     if (paused && !dirty) { drawn = now; return; } // With motion off, draw only when something changed.
     dirty = false;
-    const gap = last ? Math.min(.1, (now - last) / 1000) : 0;
+    const gap = last ? Math.min(.1, Math.max(0, (now - last) / 1000)) : 0;
     adapt(last ? now - last : 0, paused || lively);
     last = drawn = now;
     const dt = paused ? 0 : gap, ease = first || paused || room.jump ? 1 : 1 - Math.exp(-gap * 3.5);
