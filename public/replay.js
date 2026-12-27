@@ -1,6 +1,7 @@
 import { ENGINE_VERSION, GRID_COLS, GRID_ROWS, resolveAsyncBattle } from './shared/battle.js';
 import { formName, showPanel } from './habitat.js';
 import { playSfx } from './sfx.js';
+import { effectUrl } from './assets.js';
 import { battleReport, highlights } from './shared/report.js';
 import { clearStage, deploy, finishStage, markHit, pauseStage, score, strike } from './battle-stage.js';
 
@@ -45,9 +46,10 @@ export function createReplay({ $, node, names, drawCell, getUserId, updateReward
   }
 
   function spawnFx(cell, kind, text) {
+    if (document.body.classList.contains('in3d')) return;
     for (const old of cell.querySelectorAll('.fx-overlay,.dmg-pop')) old.remove();
     const overlay = node('img', undefined, 'fx-overlay fx-' + kind);
-    overlay.src = 'assets/fx/fx_' + kind + '.png';
+    overlay.src = effectUrl(kind);
     overlay.alt = '';
     const popup = node('span', text, kind === 'reflect' ? 'dmg-pop reflect-pop' : 'dmg-pop');
     for (const el of [overlay, popup]) {
@@ -139,12 +141,9 @@ export function createReplay({ $, node, names, drawCell, getUserId, updateReward
           if (step.reflected > 0) playSfx('reflect');
         }
         if (moving) {
-          strike(actor, target, false, Number($('speed').value));
+          strike(actor, target, step, Number($('speed').value));
           spawnFx(target.fighter, 'slash', '-' + step.damage);
-          if (step.reflected > 0) {
-            strike(target, actor, true, Number($('speed').value));
-            spawnFx(actor.fighter, 'reflect', '반사 -' + step.reflected);
-          }
+          if (step.reflected > 0) spawnFx(actor.fighter, 'reflect', '반사 -' + step.reflected);
         }
         actor.bar.value = step.actorRemainingHp;
         target.bar.value = step.targetRemainingHp;

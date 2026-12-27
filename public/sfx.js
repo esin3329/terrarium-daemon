@@ -1,3 +1,5 @@
+import { soundUrl } from './assets.js';
+
 const buffers = new Map();
 const lastPlay = new Map();
 let ctx, output;
@@ -24,7 +26,7 @@ export function toggleMuted() {
 }
 
 async function load(name) {
-  const response = await fetch(`./assets/sfx/${name}.wav`);
+  const response = await fetch(soundUrl(name));
   if (!response.ok) throw new Error('Sound unavailable');
   return ctx.decodeAudioData(await response.arrayBuffer());
 }

@@ -1,13 +1,16 @@
-// Switches the observation screen between the 2D habitat and the 3D jar.
-// The 2D habitat stays underneath and keeps working whenever 3D cannot.
+// Switches the stage between the flat screens and the 3D world.
+// The flat screens stay underneath and keep working whenever 3D cannot.
 const habitat = document.getElementById('habitat');
 let wanted = false;
 let forest = null;
 let loading = false;
 let latest = null;
 let options = {};
+let scene = 'observe';
+let exhibit = null;
+let fight = null; // Enough of the current battle to rebuild it if 3D starts late.
 
-const observing = () => habitat.clientWidth > 0 && !habitat.classList.contains('editing') && !document.hidden;
+const ready = () => habitat.clientWidth > 0 && !document.hidden;
 
 function stop() {
   const old = forest;
@@ -22,19 +25,30 @@ function fail() {
 }
 
 async function start() {
-  if (!wanted || forest || loading || !latest || !observing()) return;
+  if (!wanted || forest || loading || !latest || !ready()) return;
   loading = true;
   try {
     const { createForest } = await import('./forest3d/scene.js');
-    if (wanted) {
-      forest = createForest(habitat, { pick: options.pick, lost: fail });
-      forest.sync(...latest);
-    }
+    const made = await createForest(habitat, { pick: options.pick, lost: fail });
+    if (!wanted) return made.destroy();
+    forest = made;
+    forest.sync(...latest);
+    if (exhibit) forest.exhibit(...exhibit);
+    if (fight) replayFight();
+    forest.show(scene);
   } catch {
     fail();
   } finally {
     loading = false;
   }
+}
+
+function replayFight() {
+  for (const [side, board] of fight.teams) forest.battle('deploy', side, board);
+  for (const [side, id, share] of fight.health.values()) forest.battle('health', side, id, share);
+  forest.battle('viewer', fight.viewer);
+  forest.battle('pause', fight.paused);
+  if (fight.winner) forest.battle('finish', fight.winner);
 }
 
 export function initForest3d(settings) {
@@ -52,5 +66,24 @@ export function showForest(board, colonyLevel = 1) {
   if (forest) forest.sync(board, colonyLevel);
   else start();
 }
+export function showScene(name) {
+  scene = name;
+  forest?.show(name);
+}
+export function showExhibit(role, tiers) {
+  exhibit = [role, tiers];
+  forest?.exhibit(role, tiers);
+}
 export const focusCreature = (role, id) => forest?.focus(role, id);
 export const cheerCreatures = role => forest?.celebrate(role);
+
+/** Battle events, forwarded to the arena when it is there. */
+export const battle3d = {
+  clear() { fight = null; forest?.battle('clear'); },
+  viewer(side) { fight ??= { teams: [], health: new Map() }; fight.viewer = side; forest?.battle('viewer', side); },
+  deploy(side, board) { fight ??= { teams: [], health: new Map() }; fight.teams.push([side, board]); forest?.battle('deploy', side, board); },
+  strike(...args) { forest?.battle('strike', ...args); },
+  health(side, id, share) { fight?.health.set(side + id, [side, id, share]); forest?.battle('health', side, id, share); },
+  pause(value) { if (fight) fight.paused = value; forest?.battle('pause', value); },
+  finish(winner) { if (fight) { fight.winner = winner; fight.paused = false; } forest?.battle('pause', false); forest?.battle('finish', winner); },
+};

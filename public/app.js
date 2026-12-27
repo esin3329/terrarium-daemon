@@ -9,6 +9,7 @@ import { isMuted, toggleMuted, playSfx } from './sfx.js';
 import { pixelCreature } from './pixel-creatures.js';
 import { forestClimate } from './climate.js';
 import { BIOMES, DEFAULT_BIOME_ID, getBiome, isKnownBiome, isBiomeUnlocked, boardTotalLevels, unlockedBiomes } from './shared/biomes.js';
+import { drawingUrl } from './assets.js';
 import { cheerCreatures, focusCreature, initForest3d, setForest3d, showForest } from './forest3d.js';
 import { formName, portrait, recordForms, renderHabitat, renderSoil, selectedRole, showPanel, tierOf } from './habitat.js';
 import { API_ERRORS, apiRequest, fetchLeaderboard, formatBackupCode, parseBackupCode, probeAccount, readPref, savePref } from './api.js';
@@ -38,7 +39,7 @@ function creatureSprite(role, level, combat = false) {
   img.alt = '';
   img.decoding = 'async';
   img.loading = 'lazy';
-  img.src = `assets/creatures/${role.toLowerCase()}_t${tier}.png`;
+  img.src = drawingUrl(role, tier);
   // Keep the low-resolution sprite legible in narrow combat grids.
   const pixel = combat ? pixelCreature(role, tier) : portrait(role, level);
   pixel.classList.add('pixel-creature');
@@ -137,8 +138,10 @@ function hud() {
   $('undo').disabled = busy || !undoBoard;
   const next = previewCell == null ? null : plannedEdit(previewCell, mode);
   const estimate = next && budget(next.board);
+  const spot = previewCell != null && unitAt(previewCell);
   const preview = placing && board.units.length === GRID_COLS * GRID_ROWS ? '배치가 가득 찼어요. 역할 변경을 선택해 기존 칸을 바꾸세요.'
-    : placing && !next ? names[placing] + ' 배치 · 빈칸을 누르거나 다른 도구를 골라 취소하세요.'
+    : placing && spot ? '이미 생물이 있는 칸이에요. 빈칸을 고르세요.'
+    : placing && !next ? names[placing] + ' 심기 · 빈칸을 누르세요. 다른 도구를 고르면 멈춰요.'
     : mode === MOVE ? (moving ? '목적지를 선택하세요. 다른 생물을 고르면 자리를 바꿔요. 같은 칸은 취소합니다.' : '이동할 생물을 선택하세요. 이동에는 자원이 들지 않아요.')
     : !next ? '도구를 고른 뒤 편집할 칸을 누르세요.'
     : !next.board.units.length ? '최소 한 유닛을 남겨 주세요.'
@@ -230,6 +233,9 @@ function renderBoard() {
     drawCell(cell, u, i % GRID_COLS === 0, i === selected);
     cell.classList.toggle('moving', !!moving && u?.id === moving);
   }
+  $('board').classList.toggle('placing', !!placing);
+  for (const button of $('palette').children) button.setAttribute('aria-pressed', String(button.dataset.role === placing));
+  Array.from($('tools').children).forEach((button, i) => button.setAttribute('aria-pressed', String(!placing && i === mode)));
   const u = unitAt(selected);
   $('unit').replaceChildren();
   if (u) {
@@ -359,7 +365,6 @@ function change(next, sound = 'place') {
     return;
   }
   undoBoard = board;
-  placing = null;
   moving = null;
   advanceGuide(1);
   board = next;
@@ -422,17 +427,15 @@ for (let i = 0; i < GRID_COLS * GRID_ROWS; i++) {
       hud();
     });
   }
-  cell.addEventListener('click', () => edit(i, mode));
+  cell.addEventListener('click', () => { if (!dragged) edit(i, mode); });
   cell.addEventListener('contextmenu', e => { e.preventDefault(); edit(i, 1); });
   $('board').append(cell);
 }
 Array.from($('tools').children).forEach((button, index) => {
   button.addEventListener('click', () => {
-    $('tools').children[mode].setAttribute('aria-pressed', 'false');
     placing = null;
     mode = index;
     moving = null;
-    button.setAttribute('aria-pressed', 'true');
     renderBoard();
   });
 });
@@ -441,10 +444,65 @@ $('population').addEventListener('click', event => {
   if (!tile || !roles.includes(tile.dataset.kind)) return;
   const role = tile.dataset.kind;
   showPanel('editor');
-  $('tools').firstElementChild.click();
-  placing = role;
-  hud();
+  plant(role);
 });
+// The palette keeps a species in hand, so several can be planted in a row.
+function plant(role) {
+  mode = 0;
+  moving = null;
+  placing = role;
+  renderBoard();
+}
+for (const role of roles) {
+  const button = node('button');
+  button.type = 'button';
+  button.dataset.role = role;
+  button.className = role;
+  button.append(portrait(role), node('span', names[role]), node('small', '심기'));
+  button.addEventListener('click', () => plant(placing === role ? null : role));
+  $('palette').append(button);
+}
+// Carrying a creature to another cell does the same as the move tool.
+let dragged = false;
+let carry = null;
+const cellUnder = e => document.elementsFromPoint(e.clientX, e.clientY).find(el => el.parentElement === $('board'));
+function dropCarry() {
+  if (carry) carry.over?.classList.remove('drop');
+  carry = null;
+}
+$('board').addEventListener('pointerdown', e => {
+  dragged = false;
+  const cell = e.target.closest('.cell');
+  const unit = cell && unitAt(Array.from($('board').children).indexOf(cell));
+  if (unit && !busy && e.button === 0) carry = { unit, cell, x: e.clientX, y: e.clientY };
+});
+window.addEventListener('pointermove', e => {
+  if (!carry) return;
+  if (!dragged && Math.hypot(e.clientX - carry.x, e.clientY - carry.y) < 9) return;
+  dragged = true;
+  carry.cell.classList.add('moving');
+  const over = cellUnder(e);
+  if (over === carry.over) return;
+  carry.over?.classList.remove('drop');
+  over?.classList.add('drop');
+  carry.over = over;
+});
+window.addEventListener('pointerup', () => {
+  if (!carry) return;
+  const { unit, over } = carry;
+  const moved = dragged;
+  dropCarry();
+  if (!moved) return;
+  // A click follows on the same cell; let it pass before clicks count again.
+  setTimeout(() => { dragged = false; });
+  const i = Array.from($('board').children).indexOf(over);
+  const next = i < 0 ? board : moveUnit(board, unit.id, i % GRID_COLS, Math.floor(i / GRID_COLS));
+  if (next === board || busy) return renderBoard();
+  selected = i;
+  change(next);
+});
+window.addEventListener('pointercancel', () => { dropCarry(); dragged = false; renderBoard(); });
+
 let rankSort = 'power';
 let rankRequest = 0;
 const rankMetrics = {
@@ -502,6 +560,7 @@ document.addEventListener('panelchange', () => {
   placing = null;
   moving = null;
   previewCell = null;
+  dropCarry();
   if (!$('editor').hidden) renderBoard();
   else hud();
 });
@@ -551,7 +610,7 @@ function controls() {
   for (const button of document.querySelectorAll('#sync,#inbox,#all,.claim')) {
     button.disabled = busy || !navigator.onLine;
   }
-  for (const button of document.querySelectorAll('#board button,#reset,#biome')) {
+  for (const button of document.querySelectorAll('#board button,#palette button,#reset,#biome')) {
     button.disabled = busy;
   }
   hud();
@@ -568,7 +627,7 @@ async function run(action) {
   } catch (e) {
     if (e.status === 401 && e.error === 'UNAUTHORIZED') {
       // Another tab already changed accounts; adopt it instead of overwriting it with a new guest.
-      if (read('authToken') !== token) return location.reload();
+      if (readPref('authToken') !== token) return location.reload();
       clearTimeout(editTimer);
       token = inbox = snapshot = null;
       $('receipt').hidden = true;
@@ -773,12 +832,6 @@ $('mute').addEventListener('click', () => {
   syncMuteButton();
 });
 
-$('compact').addEventListener('click', () => {
-  const compact = document.body.classList.toggle('compact');
-  $('compact').setAttribute('aria-pressed', String(compact));
-  $('compact').lastChild.textContent = compact ? '전체 화면' : '컴팩트 바';
-});
-
 const skyLabels = { clear: '맑음', rain: '비', mist: '안개' };
 const lightLabels = { day: '낮', dusk: '노을', night: '밤' };
 const growthLabels = { young: '새싹 숲', bloom: '꽃피는 숲', ancient: '고대 숲' };
@@ -786,7 +839,8 @@ function celebrateGrowth(role) {
   const habitat = $('habitat');
   if (habitat.classList.contains('still') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   cheerCreatures(role);
-  const target = role ? habitat.querySelector('[data-role=' + role + ']') : habitat;
+  if (habitat.classList.contains('forest3d')) return;
+  const target = role ? habitat.querySelector('[data-role=' + role + ']') : habitat.querySelector('.flat');
   target.animate([
     { filter: 'brightness(1)' },
     { filter: 'brightness(1.45) drop-shadow(0 0 12px #ffe483)', scale: role ? 1.16 : 1, offset: .35 },
@@ -799,6 +853,7 @@ function updateForest() {
   const climate = forestClimate(new Date(), levels, $('light').value, $('sky').value);
   const previous = $('habitat').dataset.growth;
   Object.assign($('habitat').dataset, climate);
+  document.body.dataset.light = climate.light;
   if (previous && previous !== climate.growth &&
       (previous === 'young' || climate.growth === 'ancient')) celebrateGrowth();
   const stage = growthLabels[climate.growth];
@@ -851,7 +906,7 @@ initForest3d({
   },
   failed() {
     $('depth').setAttribute('aria-pressed', 'false');
-    status('3D 숲을 열 수 없어 2D로 보여드려요.');
+    status('3D 화면을 열 수 없어 2D로 보여드려요.');
   },
 });
 // The 3D scene is a sizeable download, so data saver starts in 2D.

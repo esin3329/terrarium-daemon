@@ -15,7 +15,9 @@ await build({
     resolveDir: root,
     contents: `export { ${[...names].sort().join(', ')} } from 'three';
       export { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-      export { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';`,
+      export { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+      export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+      export { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';`,
   },
   bundle: true, minify: true, format: 'esm', target: 'es2022', legalComments: 'none',
   banner: { js: `/* three.js ${version} | Copyright 2010-2026 Three.js Authors | SPDX-License-Identifier: MIT | https://threejs.org/license */` },

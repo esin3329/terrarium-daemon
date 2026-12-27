@@ -1,6 +1,8 @@
 import { advanceSoil, compostLimit, forestBalance, STABLE_AT, litterRates, nutrientRate, SOIL_LIMIT, SOIL_SCALE } from './shared/battle.js';
 import { readPref, savePref } from './api.js';
 import { getBiome } from './shared/biomes.js';
+import { portraitUrl, tierOf } from './assets.js';
+import { showExhibit, showScene } from './forest3d.js';
 
 const byId = id => document.getElementById(id);
 const panels = document.querySelectorAll('.layout > section');
@@ -11,14 +13,27 @@ const settings = document.querySelector('.settings');
 
 export function showPanel(id) {
   const editing = id === 'editor';
-  for (const panel of panels) panel.hidden = panel.id !== (editing ? 'observe' : id);
-  byId('editor').hidden = byId('placement-info').hidden = byId('habitat').querySelector('.board-stage').hidden = !editing;
-  byId('care').hidden = editing;
+  for (const panel of panels) panel.hidden = panel.id !== id;
+  byId('habitat').querySelector('.board-stage').hidden = !editing;
+  byId('battlefield').hidden = id !== 'arena';
   byId('habitat').classList.toggle('editing', editing);
+  document.body.dataset.panel = id;
+  foldPanel(false);
+  showScene(id);
   document.dispatchEvent(new Event('panelchange'));
   for (const tab of tabs) tab.setAttribute('aria-pressed', String(tab.dataset.panel === id));
   settings.open = false;
-  window.scrollTo(0, 0);
+}
+/** Tuck the panel away to look at the world. */
+export function foldPanel(folded) {
+  document.body.classList.toggle('compact', folded);
+  byId('compact').setAttribute('aria-pressed', String(folded));
+  byId('compact').lastChild.textContent = folded ? '패널 펴기' : '패널 접기';
+  byId('fold').setAttribute('aria-expanded', String(!folded));
+  byId('fold').setAttribute('aria-label', folded ? '패널 펴기' : '패널 접기');
+}
+for (const id of ['compact', 'fold']) {
+  byId(id).addEventListener('click', () => foldPanel(!document.body.classList.contains('compact')));
 }
 for (const tab of tabs) tab.addEventListener('click', () => showPanel(tab.dataset.panel));
 document.addEventListener('click', e => {
@@ -45,13 +60,12 @@ const evolutions = {
   GUARDIAN: ['수정 이끼 거북', '산맥 거북'],
   DECOMPOSER: ['균사 공벌레', '균사 군주'],
 };
-export const tierOf = level => level >= 8 ? 3 : level >= 4 ? 2 : 1;
+export { tierOf };
 export const formName = (role, level) => evolutions[role][tierOf(level) - 2] ?? descriptions[role][1];
 export function portrait(role, level = 1) {
   const img = new Image();
   img.alt = '';
-  const tier = tierOf(level);
-  img.src = 'assets/creatures/' + role.toLowerCase() + (tier > 1 ? '-' + tier : '') + '.webp';
+  img.src = portraitUrl(role, tierOf(level));
   return img;
 }
 
@@ -148,6 +162,16 @@ function loadCodex() {
 const discovered = loadCodex();
 export const codexCount = () => discovered.size;
 
+let shown = 'PRODUCER';
+function exhibit() {
+  for (const entry of byId('species').children) {
+    entry.querySelector('.show').setAttribute('aria-pressed', String(entry.dataset.role === shown));
+  }
+  showExhibit(shown, new Set([1, 2, 3].filter(tier => discovered.has(shown + ':' + tier))));
+}
+exhibit();
+document.addEventListener('codexchange', exhibit);
+
 export function recordForms(board, colonyLevel = 1) {
   const previous = discovered.size;
   for (const { role, level } of board.units) discovered.add(role + ':' + tierOf(level));
@@ -161,6 +185,7 @@ export function recordForms(board, colonyLevel = 1) {
 }
 
 export function renderHabitat(board, colonyLevel = 1) {
+  byId('place').textContent = getBiome(board.biomeId).name;
   byId('codex-title').textContent = getBiome(board.biomeId).name + ' 도감';
   recordForms(board, colonyLevel);
   const nutrients = nutrientRate(board);
@@ -220,6 +245,13 @@ export function renderHabitat(board, colonyLevel = 1) {
     title.textContent = formName(role, level) + ' · ' + label;
     state.textContent = summary;
     text.textContent = description;
+    const show = document.createElement('button');
+    show.type = 'button';
+    show.className = 'show';
+    show.textContent = '모습 보기';
+    show.setAttribute('aria-label', label + ' 모습 보기');
+    show.setAttribute('aria-pressed', String(role === shown));
+    show.addEventListener('click', () => { shown = role; exhibit(); });
     const tiers = document.createElement('div');
     tiers.className = 'tiers';
     for (const tier of [1, 2, 3]) {
@@ -230,7 +262,8 @@ export function renderHabitat(board, colonyLevel = 1) {
       chip.setAttribute('aria-label', tier + (found ? '티어 발견' : '티어 미발견'));
       tiers.append(chip);
     }
-    entry.append(portrait(role, level), title, state, text, tiers);
+    entry.append(portrait(role, level), title, state, show, text, tiers);
+    entry.dataset.role = role;
     byId('species').append(entry);
   }
   inspect();
