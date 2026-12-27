@@ -14,7 +14,9 @@
     "cf:dry-run": "npm run cf:stage && npx --yes wrangler@4.173.1 deploy --dry-run --outdir .wrangler/dry-run",
     "cf:deploy": "npm run build && node scripts/cf-stage-assets.mjs --require-public && npx --yes wrangler@4.173.1 deploy",
     "vendor:three": "node scripts/vendor-three.mjs",
-    "golden": "tsx scripts/export-golden.ts"
+    "golden": "tsx scripts/export-golden.ts",
+    "models": "node scripts/models/build.mjs",
+    "models:studio": "node scripts/models/studio.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",
