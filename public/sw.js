@@ -1,4 +1,4 @@
-const CACHE = 'terrarium-daemon-v38';
+const CACHE = 'terrarium-daemon-v39';
 // The app shell, the flat scene's default background, every portrait and the sounds are precached.
 // Heavy or situational files (3D modules, models, other backgrounds, the hand-drawn set, battle
 // effects, large icons, screenshots) are cached on demand by the networkFirst handler below.
@@ -10,7 +10,7 @@ const SHELL = [
   './manifest.webmanifest', './favicon.svg',
   './icons/icon-192.png', './icons/apple-touch-icon.png',
   './shared/battle.js', './shared/units.js', './shared/report.js', './shared/biomes.js',
-  './assets/bg/habitat.webp',
+  './assets/bg/moss-cave-day.webp',
   './assets/portraits/producer-1.webp', './assets/portraits/producer-2.webp', './assets/portraits/producer-3.webp',
   './assets/portraits/predator-1.webp', './assets/portraits/predator-2.webp', './assets/portraits/predator-3.webp',
   './assets/portraits/guardian-1.webp', './assets/portraits/guardian-2.webp', './assets/portraits/guardian-3.webp',

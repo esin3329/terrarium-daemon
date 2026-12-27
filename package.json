@@ -16,7 +16,10 @@
     "vendor:three": "node scripts/vendor-three.mjs",
     "golden": "tsx scripts/export-golden.ts",
     "models": "node scripts/models/build.mjs",
-    "models:studio": "node scripts/models/studio.mjs"
+    "models:studio": "node scripts/models/studio.mjs",
+    "art": "node scripts/art/build.mjs",
+    "sounds": "node scripts/art/sounds.mjs",
+    "screenshots": "node scripts/art/screenshots.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",

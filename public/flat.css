@@ -1,31 +1,30 @@
 /* The flat screens: shown while 3D is off, still loading, or cannot run.
-   Pictures to swap later: assets/bg/{habitat,moonlit,sun-gate}.webp. */
+   Its pictures, assets/bg/{biome}-{light}.webp, {biome}-flowers.webp and arena-{light}.webp, are
+   rendered from the 3D scene by `npm run art`; the moving bits below are placed over them. */
 .flat {
   position: absolute; isolation: isolate; overflow: hidden; aspect-ratio: 2; border-radius: 28px;
   width: min(100vw - var(--left) - var(--right), (100dvh - var(--top) - var(--bottom)) * 2);
   left: calc((100vw + var(--left) - var(--right)) / 2); top: calc((100dvh + var(--top) - var(--bottom)) / 2); translate: -50% -50%;
-  background: #253b30 url("assets/bg/habitat.webp") center / 100% 100% no-repeat;
+  background: #253b30 url("assets/bg/moss-cave-day.webp") center / 100% 100% no-repeat;
   box-shadow: 0 0 0 3px var(--brass), 0 18px 40px #0005;
 }
 body:not([data-panel=observe],[data-panel=ranking],[data-panel=mailbox],[data-panel=codex]) .flat, .forest3d .flat { display: none }
 .moonlight,.atmosphere,.wildflowers { position: absolute; inset: 0; pointer-events: none }
-.moonlight { background: center / 100% 100% no-repeat url("assets/bg/moonlit.webp"); opacity: 0 }
-#habitat[data-light=night] .moonlight { opacity: 1 }
+body[data-biome=amber-marsh] .flat { background-image: url("assets/bg/amber-marsh-day.webp") }
+body[data-biome=titan-grove] .flat { background-image: url("assets/bg/titan-grove-day.webp") }
+.moonlight,.wildflowers { background: center / 100% 100% no-repeat }
+.moonlight { opacity: 0 }
+#habitat:not([data-light=day]) .moonlight { opacity: 1 }
+#habitat[data-light=dusk] .moonlight { background-image: url("assets/bg/moss-cave-dusk.webp") }
+#habitat[data-light=night] .moonlight { background-image: url("assets/bg/moss-cave-night.webp") }
+body[data-biome=amber-marsh] #habitat[data-light=dusk] .moonlight { background-image: url("assets/bg/amber-marsh-dusk.webp") }
+body[data-biome=amber-marsh] #habitat[data-light=night] .moonlight { background-image: url("assets/bg/amber-marsh-night.webp") }
+body[data-biome=titan-grove] #habitat[data-light=dusk] .moonlight { background-image: url("assets/bg/titan-grove-dusk.webp") }
+body[data-biome=titan-grove] #habitat[data-light=night] .moonlight { background-image: url("assets/bg/titan-grove-night.webp") }
 #habitat[data-light=night] .sunbeam { display: none }
-#habitat[data-light=dusk] .moonlight { opacity: .32 }
-#habitat[data-light=dusk] .atmosphere { background: linear-gradient(#ff793987,#ff985346 44%,transparent 65%); mix-blend-mode: hard-light }
-.atmosphere { overflow: hidden; clip-path: polygon(0 0,100% 0,100% 51%,60% 58%,0 49%) }
+.atmosphere { overflow: hidden; clip-path: inset(0 0 40%); mask-image: linear-gradient(90deg,transparent 8%,#000 20% 80%,transparent 92%) }
 .atmosphere::before,.atmosphere::after { content: ''; position: absolute; inset: -20% }
-body[data-biome="amber-marsh"] .atmosphere {
-  backdrop-filter: sepia(.55) saturate(1.4);
-  background: linear-gradient(165deg,#ffcb5e66,#bb591838 40%,transparent 64%)
-}
-body[data-biome="titan-grove"] .atmosphere {
-  backdrop-filter: saturate(1.3);
-  background: radial-gradient(ellipse at 60% 18%,#fff5afad, #eabe543d 16%, transparent 35%),
-    linear-gradient(#00393299,#00654947 38%,transparent 60%)
-}
-#habitat[data-sky=rain] .atmosphere::before { background: #15305355 }
+#habitat[data-sky=rain] .atmosphere::before { background: #15305338 }
 #habitat[data-sky=rain] .atmosphere::after {
   background-image: repeating-linear-gradient(102deg,transparent 0 31px,#d9faff9c 31px 32px,transparent 32px 63px);
   mask-image: repeating-linear-gradient(174deg,transparent 0 23px,#000 38px 44px,transparent 45px 73px);
@@ -35,32 +34,26 @@ body[data-biome="titan-grove"] .atmosphere {
     radial-gradient(ellipse 45% 14% at 73% 34%,#def4ffab,transparent)
 }
 .wildflowers { display: none }
-#habitat:not([data-growth=young]) .wildflowers { display: block }
-.wildflowers i {
-  position: absolute; left: 26%; top: 47%; width: clamp(4px,.65vw,9px); aspect-ratio: 1;
-  background: #ffef8d; box-shadow: 0 -1em #ffe0f1, 1em 0 #ffb6d3, -1em 0 #fff2ee, 0 1em #ffacc5, 0 2em #73c66e;
-  font-size: clamp(4px,.65vw,9px); transform-origin: center 220%; filter: drop-shadow(0 0 4px #f974bb)
-}
-.wildflowers i:nth-child(2) { left: 29%; top: 45%; scale: .75 }
-.wildflowers i:nth-child(3) { left: 32%; top: 48%; scale: .9 }
-.wildflowers i:nth-child(4) { left: 90%; top: 48% }
-.wildflowers i:nth-child(5) { left: 93%; top: 45%; scale: .8 }
+#habitat:not([data-growth=young]) .wildflowers { display: block; background-image: url("assets/bg/moss-cave-flowers.webp") }
+body[data-biome=amber-marsh] #habitat:not([data-growth=young]) .wildflowers { background-image: url("assets/bg/amber-marsh-flowers.webp") }
+body[data-biome=titan-grove] #habitat:not([data-growth=young]) .wildflowers { background-image: url("assets/bg/titan-grove-flowers.webp") }
+#habitat[data-light=dusk] .wildflowers { filter: sepia(.45) saturate(1.3) brightness(.85) }
+#habitat[data-light=night] .wildflowers { filter: brightness(.55) saturate(.8) }
 #habitat[data-growth=ancient] .wildflowers::after {
   content: ''; position: absolute; inset: 0;
-  background: radial-gradient(circle,#ffe293 1px,transparent 2px) 0 0 / 83px 97px,
-    radial-gradient(circle,#ffefb1 1px,transparent 3px) 0 0 / 137px 97px;
+  background: radial-gradient(circle at 23% 31%,#ffe293 1px,transparent 2px) 0 0 / 127px 97px,
+    radial-gradient(circle at 71% 78%,#ffefb1 1px,transparent 3px) 0 0 / 211px 97px,
+    radial-gradient(circle at 44% 9%,#ffefb1a0 1px,transparent 2px) 0 0 / 173px 97px;
+  mask-image: radial-gradient(ellipse 48% 42% at 50% 34%,#000 40%,transparent);
   filter: drop-shadow(0 0 4px #ffbf56)
 }
 @media (prefers-reduced-motion: no-preference) {
   #habitat:not(.still) .moonlight { transition: opacity 1.4s }
   #habitat:not(.still)[data-sky=rain] .atmosphere::after { animation: rain .68s linear infinite }
   #habitat:not(.still)[data-sky=mist] .atmosphere::after { animation: fog 13s ease-in-out infinite alternate }
-  #habitat:not(.still) .wildflowers i { animation: sway 2s infinite alternate ease-in-out }
-  #habitat:not(.still) .wildflowers i:nth-child(even) { animation-delay: -1s }
   #habitat:not(.still)[data-growth=ancient] .wildflowers::after { animation: pollen 8s linear infinite }
   @keyframes rain { to { transform: translate(-16px,75px) } }
   @keyframes fog { from { translate: -10% } to { translate: 12% } }
-  @keyframes sway { from { rotate: -12deg } to { rotate: 14deg } }
   @keyframes pollen { to { background-position: 0 -97px } }
 }
 .resident, .resident[aria-pressed=true] {
@@ -70,14 +63,15 @@ body[data-biome="titan-grove"] .atmosphere {
 .resident[hidden] { display: none }
 .resident:hover:enabled { background: transparent; filter: drop-shadow(0 0 6px #fff8b9) }
 .resident img { display: block; width: 100%; flex: none; transform-origin: bottom center }
-.resident[data-role=PRODUCER] { left: 9%; bottom: 50%; width: 8% }
-.resident[data-role=GUARDIAN] { left: 69%; bottom: 45%; width: 14% }
-.resident[data-role=PREDATOR] { left: 58%; bottom: 64%; width: 19% }
-.resident[data-role=DECOMPOSER] { left: 43%; bottom: 18%; width: 12% }
+.resident[data-role=PRODUCER] { left: 18%; bottom: 47%; width: 9% }
+.resident[data-role=GUARDIAN] { left: 62%; bottom: 44%; width: 11% }
+.resident[data-role=PREDATOR] { left: 45%; bottom: 51%; width: 11% }
+.resident[data-role=DECOMPOSER] { left: 42%; bottom: 6%; width: 10% }
 .resident img + img { position: absolute; left: 94%; bottom: -5%; width: 63%; animation-delay: -1s }
-.resident[data-role=PRODUCER] img + img { left: 122%; bottom: -17%; width: 85% }
+.resident[data-role=PRODUCER] img + img { left: 108%; bottom: -14%; width: 85% }
 .resident[data-role=PREDATOR] img + img { left: 86%; bottom: 13%; width: 48% }
-.resident.dormant { filter: grayscale(.7) brightness(.75) }
+#habitat[data-light=night] .resident { filter: brightness(.76) saturate(.9) drop-shadow(0 4px 2px #0a0c18a8) }
+.resident.dormant, #habitat .resident.dormant { filter: grayscale(.7) brightness(.75) }
 .resident[aria-pressed=true]::before {
   content: ''; position: absolute; bottom: 110%; left: 44%; width: clamp(7px,1.3vw,16px);
   aspect-ratio: 1; border: solid #fff19b; border-width: 0 4px 4px 0; transform: rotate(45deg);
@@ -113,15 +107,16 @@ body[data-biome="titan-grove"] .atmosphere {
     53% { translate: 36% 7%; rotate: 7deg }
   }
   .weather i { position: absolute; pointer-events: none }
-  .cascade { left: 40%; top: 15%; width: 10%; height: 27%; opacity: .26;
-    background: repeating-linear-gradient(#fff0 0 12px,#cffaff 15px,#fff0 28px);
+  .cascade { left: 37.6%; top: 15%; width: 4.4%; height: 26%; opacity: .3;
+    background: repeating-linear-gradient(#fff0 0 12px,#f2ffff 16px,#fff0 28px);
     mask-image: radial-gradient(ellipse,#000,transparent 70%); animation: fall .85s linear infinite }
+  body:not([data-biome=moss-cave]) :is(.cascade,.ripples) { display: none }
   @keyframes fall { to { background-position-y: 56px } }
-  .ripples { left: 42%; top: 51%; width: 12%; height: 3%; border-radius: 50%;
+  .ripples { left: 36.5%; top: 41%; width: 6.5%; height: 2.4%; border-radius: 50%;
     border: 2px solid #d6ffff; animation: ripple 3s ease-out infinite }
   @keyframes ripple { from { scale: .2 } to { scale: 1.6; opacity: 0 } }
-  .sunbeam { inset: 0; background: linear-gradient(55deg,transparent 25%,#fff9ae55 30%,transparent 35%);
-    clip-path: inset(0 0 48%); animation: shimmer 6s ease-in-out infinite alternate }
+  .sunbeam { inset: 0; background: linear-gradient(62deg,transparent 24%,#fff6cf2e 34%,transparent 45%);
+    mask-image: linear-gradient(#000 20%,transparent 60%); animation: shimmer 6s ease-in-out infinite alternate }
   .fireflies { left: 26%; top: 31%; width: 4px; height: 4px; background: #fffc94;
     box-shadow: 0 0 8px 3px #faff67; animation: drift 7s ease-in-out infinite }
   .fireflies:nth-child(5) { left: 82%; top: 34%; animation-delay: -4s }
@@ -132,22 +127,21 @@ body[data-biome="titan-grove"] .atmosphere {
     80% { opacity: .4; translate: -16px -35px }
   }
   #habitat:not(.editing):has([data-role=PRODUCER]:not([hidden])) .litter {
-    left: 21%; top: 44%; width: 1.6%; aspect-ratio: 2; border-radius: 100% 0;
+    left: 27%; top: 44%; width: 1.2%; aspect-ratio: 2; border-radius: 100% 0;
     background: #efac45; box-shadow: inset 0 -2px #96532b; animation: shed 9s infinite }
   @keyframes shed {
     0%, 6%, 55%, 100% { opacity: 0 }
     10% { opacity: 1 }
-    25% { left: 30%; top: 52%; rotate: 120deg }
-    44%, 51% { opacity: 1; left: 58%; top: 78%; rotate: 220deg }
-    55% { left: 57%; top: 77%; scale: .1 }
+    25% { left: 33%; top: 55%; rotate: 120deg }
+    44%, 51% { opacity: 1; left: 50%; top: 88%; rotate: 220deg }
+    55% { left: 50%; top: 88%; scale: .1 }
   }
   #habitat:has([data-role=DECOMPOSER]:not(.dormant)) .network {
-    inset: 78% 18% 4% 12%; background: radial-gradient(ellipse,#ef77ff88,transparent 70%);
+    inset: 92% 22% 1% 28%; background: radial-gradient(ellipse,#ef77ff88,transparent 70%);
     animation: shimmer 2.6s ease-in-out infinite alternate }
   @keyframes shimmer { to { opacity: .08; translate: 3% } }
   #habitat.still * { animation: none }
   #habitat.still .weather { display: none }
-  @media (max-width: 680px) { .cascade { left: 38%; width: 12% } }
   .resident:not(.dormant) img + img { animation-delay: -1.4s }
   .resident[data-role=PRODUCER] img { animation-duration: 1.7s }
   @keyframes idle-motion { to { transform: scale(.98,1.045) rotate(2deg) } }
@@ -155,26 +149,26 @@ body[data-biome="titan-grove"] .atmosphere {
 /* Keep the leaf, feeding and root pulse on one observation cycle. */
 @media (prefers-reduced-motion: no-preference) {
   #habitat:not(.editing,.still):has(.resident[data-role=DECOMPOSER]:not(.dormant)) .sap {
-    width: 1.3%; aspect-ratio: 1; background: #fff8c1; border-radius: 50%;
+    width: .9%; aspect-ratio: 1; background: #fff8c1; border-radius: 50%;
     box-shadow: 0 0 6px 3px #ffc343, 0 0 15px 6px #ff8be9; animation: root-flow 9s infinite linear
   }
   @keyframes root-flow {
-    0%, 54%, 98%, 100% { opacity: 0; left: 57%; top: 81% }
-    58% { opacity: 1; left: 60%; top: 84% }
-    69% { left: 70%; top: 79% }
-    80% { left: 79%; top: 71% }
-    92%, 97% { left: 84%; top: 55%; opacity: 1; scale: 1.6 }
+    0%, 54%, 98%, 100% { opacity: 0; left: 56%; top: 90% }
+    58% { opacity: 1; left: 60%; top: 92% }
+    69% { left: 71%; top: 88% }
+    80% { left: 76%; top: 74% }
+    92%, 97% { left: 74.5%; top: 59%; opacity: 1; scale: 1.6 }
     97% { opacity: 0 }
   }
   #habitat.hunting:not(.editing,.still) .prey {
-    width: 1%; aspect-ratio: 1; background: #f9ffa5; box-shadow: 0 0 7px #ffb;
+    width: .8%; aspect-ratio: 1; border-radius: 50%; background: #f9ffa5; box-shadow: 0 0 7px #ffb;
     animation: dart 13s infinite
   }
   @keyframes dart {
-    0%, 18%, 100% { opacity: 0; left: 48%; top: 22% }
-    23%, 36% { opacity: 1; left: 52%; top: 16% }
-    42% { opacity: 1; left: 55%; top: 20% }
-    44%, 99% { opacity: 0; left: 55%; top: 20% }
+    0%, 18%, 100% { opacity: 0; left: 36%; top: 49% }
+    23%, 36% { opacity: 1; left: 39%; top: 45% }
+    42% { opacity: 1; left: 43%; top: 47% }
+    44%, 99% { opacity: 0; left: 43%; top: 47% }
   }
   #habitat:not(.still)[data-sky=rain] [data-role=GUARDIAN]::after {
     content: ''; position: absolute; inset: -12% -5% 0; border-radius: 60% 60% 30% 30%;
@@ -213,16 +207,16 @@ body[data-biome="titan-grove"] .atmosphere {
   }
   .berry::before { content: ''; position: absolute; background: #c2ef66; width: 65%; height: 32%; bottom: 96%; left: 44%; border-radius: 100% 0 }
   #habitat.grazing:not(.editing,.still) .humus {
-    width: 1.2%; aspect-ratio: 1; background: #bd763d; box-shadow: inset 1px 2px #f5cb7a, 3px 3px #784026;
+    width: 1%; aspect-ratio: 1; border-radius: 50%; background: #bd763d; box-shadow: inset 1px 2px #f5cb7a, 3px 3px #784026;
     animation: sink 9s infinite
   }
   @keyframes fruit-drop {
-    0%, 2% { left: 15%; top: 37%; scale: .2; opacity: 0 }
-    7% { left: 18%; top: 32%; scale: 1; opacity: 1 }
-    16% { left: 31%; top: 45%; rotate: 95deg }
-    22% { left: 42%; top: 39%; rotate: 180deg }
-    31% { left: 56%; top: 48%; rotate: 320deg; opacity: 1; scale: 1 }
-    35%, 100% { left: 59%; top: 48%; opacity: 0; scale: 0 }
+    0%, 2% { left: 21%; top: 41%; scale: .2; opacity: 0 }
+    7% { left: 24%; top: 36%; scale: 1; opacity: 1 }
+    16% { left: 33%; top: 53%; rotate: 95deg }
+    22% { left: 42%; top: 48%; rotate: 180deg }
+    31% { left: 53%; top: 53%; rotate: 320deg; opacity: 1; scale: 1 }
+    35%, 100% { left: 55%; top: 53%; opacity: 0; scale: 0 }
   }
   @keyframes graze {
     0%, 13%, 72%, 100% { translate: 0 0 }
@@ -230,17 +224,19 @@ body[data-biome="titan-grove"] .atmosphere {
     34% { translate: -62% 8%; rotate: -7deg }
   }
   @keyframes sink {
-    0%, 35% { left: 71%; top: 53%; opacity: 0 }
-    38% { left: 70%; top: 55%; opacity: 1 }
-    48% { left: 61%; top: 77%; opacity: 1 }
-    54%, 100% { left: 57%; top: 78%; opacity: 0 }
+    0%, 35% { left: 65%; top: 56%; opacity: 0 }
+    38% { left: 64%; top: 58%; opacity: 1 }
+    48% { left: 57%; top: 87%; opacity: 1 }
+    54%, 100% { left: 55%; top: 89%; opacity: 0 }
   }
 }
 /* Battle without 3D */
 .resident:is(:hover,:active):enabled { border: 0 }
-body:not(.in3d) #battlefield { background: #173433 url("assets/bg/sun-gate.webp") center / cover no-repeat; border-radius: 20px; overflow: hidden }
+body:not(.in3d) #battlefield { background: #173433 url("assets/bg/arena-day.webp") center / cover no-repeat; border-radius: 20px; overflow: hidden }
+body[data-light=dusk]:not(.in3d) #battlefield { background-image: url("assets/bg/arena-dusk.webp") }
+body[data-light=night]:not(.in3d) #battlefield { background-image: url("assets/bg/arena-night.webp") }
 .in3d :is(.squad,.shot,.fighter) { display: none }
-.squad { position: absolute; top: 30%; bottom: 14%; width: 42%; display: grid;
+.squad { position: absolute; top: 28%; bottom: 20%; width: 42%; display: grid;
   grid-template-columns: repeat(3,minmax(0,1fr)); grid-auto-rows: 1fr; gap: 3% }
 #left-squad { left: 4%; direction: rtl; --direction: 1 }
 #right-squad { right: 4%; --direction: -1 }
@@ -285,7 +281,7 @@ body:has(#habitat.still) #arena :is(.actor,.target,#verdict) { animation: none }
 @keyframes dmg-float { 55% { opacity: 1 } to { transform: translate(-50%,-24px); opacity: 0 } }
 @media (max-width: 699px) {
   .resident[data-role=PRODUCER] { width: 11% }
-  .squad { top: 24%; bottom: 15%; gap: 4% 1% }
+  .squad { top: 24%; bottom: 18%; gap: 4% 1% }
   .squad[data-size=party] { grid-template-columns: repeat(2,minmax(0,1fr)) }
   .squad[data-size=army] { grid-template-columns: repeat(4,minmax(0,1fr)) }
 }

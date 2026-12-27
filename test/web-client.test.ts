@@ -8,24 +8,21 @@ import { TerrariumDb } from '../src/server/db.js';
 const asset = (file: string) => readFileSync('public/' + file, 'utf8');
 
 const screenshots = [
-  {
-    src: './screenshots/desktop-wide.png', sizes: '1280x720', type: 'image/png',
-    form_factor: 'wide', label: '테라리움 배치 보드와 비동기 전투 리플레이',
-  },
-  {
-    src: './screenshots/mobile-narrow.png', sizes: '540x960', type: 'image/png',
-    form_factor: 'narrow', label: '모바일 테라리움 편집 화면',
-  },
+  { src: './screenshots/wide-observe.jpg', sizes: '1920x1080', type: 'image/jpeg', form_factor: 'wide', label: '유리 온실 속 3D 테라리움과 생태계 상태' },
+  { src: './screenshots/wide-battle.jpg', sizes: '1920x1080', type: 'image/jpeg', form_factor: 'wide', label: '두 테라리움이 마주 보는 전투 리플레이' },
+  { src: './screenshots/narrow-observe.jpg', sizes: '1080x1920', type: 'image/jpeg', form_factor: 'narrow', label: '모바일 관찰 화면' },
+  { src: './screenshots/narrow-editor.jpg', sizes: '1080x1920', type: 'image/jpeg', form_factor: 'narrow', label: '모바일 전투 배치 화면' },
 ];
 
 const creatures = ['producer', 'predator', 'guardian'].flatMap(role =>
   [1, 2, 3].map(tier => '/assets/creatures/' + role + '_t' + tier + '.png'));
 
-const effects = {
-  '/assets/fx/fx_slash.png': 256,
-  '/assets/fx/fx_reflect.png': 256,
-  '/assets/fx/fx_spore.png': 128,
-};
+const effects = ['/assets/fx/slash.webp', '/assets/fx/reflect.webp'];
+const lights = ['day', 'dusk', 'night'];
+const backgrounds = [
+  ...['moss-cave', 'amber-marsh', 'titan-grove'].flatMap(biome => [...lights, 'flowers'].map(kind => biome + '-' + kind)),
+  ...lights.map(light => 'arena-' + light),
+].map(name => '/assets/bg/' + name + '.webp');
 const sounds = ['place', 'upgrade', 'attack', 'reflect', 'win', 'loss', 'claim']
   .map(name => '/assets/sfx/' + name + '.wav');
 
@@ -38,7 +35,7 @@ const precacheShell = [
   './manifest.webmanifest', './favicon.svg',
   './icons/icon-192.png', './icons/apple-touch-icon.png',
   './shared/battle.js', './shared/units.js', './shared/report.js', './shared/biomes.js',
-  './assets/bg/habitat.webp',
+  './assets/bg/moss-cave-day.webp',
   './assets/portraits/producer-1.webp', './assets/portraits/producer-2.webp', './assets/portraits/producer-3.webp',
   './assets/portraits/predator-1.webp', './assets/portraits/predator-2.webp', './assets/portraits/predator-3.webp',
   './assets/portraits/guardian-1.webp', './assets/portraits/guardian-2.webp', './assets/portraits/guardian-3.webp',
@@ -52,15 +49,11 @@ const precacheShell = [
 const roles = ['producer', 'predator', 'guardian', 'decomposer'];
 const models = roles.flatMap(role => [1, 2, 3].map(tier => './assets/models/' + role + '-' + tier + '.glb'));
 const deferredAssets = [
-  ...models, './assets/models/scenery.glb', './assets/fx/fx_spore.png',
-  ...roles.map(role => './assets/creatures/' + role + '.webp'),
-  './assets/bg/moonlit.webp', './assets/bg/sun-gate.webp',
-  ...['producer', 'predator', 'guardian', 'decomposer'].flatMap(role =>
-    [2, 3].map(tier => './assets/creatures/' + role + '-' + tier + '.webp')),
+  ...models, './assets/models/scenery.glb',
+  ...backgrounds.slice(1).map(path => '.' + path), ...effects.map(path => '.' + path),
   ...creatures.map(path => '.' + path),
-  './assets/fx/fx_slash.png', './assets/fx/fx_reflect.png',
   './icons/icon-512.png', './icons/icon-maskable-512.png',
-  './og-image.jpg', './screenshots/desktop-wide.png', './screenshots/mobile-narrow.png',
+  './og-image.jpg', ...screenshots.map(({ src }) => src),
   './forest3d/scene.js', './forest3d/island.js', './forest3d/creature.js', './vendor/three.js',
 ];
 
@@ -148,11 +141,8 @@ describe('installable web client', () => {
     expect(jpeg.length).toBeLessThan(300 * 1024);
   });
 
-  it.each(screenshots)('ships $src as a $sizes PNG', ({ src, sizes }) => {
-    const png = readFileSync('public/' + src);
-    expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
-    expect(png.toString('ascii', 12, 16)).toBe('IHDR');
-    expect([png.readUInt32BE(16), png.readUInt32BE(20)].join('x')).toBe(sizes);
+  it.each(screenshots)('ships $src as a $sizes JPEG', ({ src, sizes }) => {
+    expect(jpegDimensions(readFileSync('public/' + src)).join('x')).toBe(sizes);
   });
 
   it('declares the deployed Open Graph and large Twitter card', () => {
@@ -190,11 +180,15 @@ describe('installable web client', () => {
     }
   });
 
-  it.each(Object.entries(effects))('ships an RGBA PNG at %s with side length %i', (path, size) => {
-    const png = readFileSync('public' + path);
-    expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
-    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([size, size]);
-    expect(png[25]).toBe(6); // IHDR color type for RGBA
+  it.each([...effects, ...backgrounds])('ships a small WebP at %s', path => {
+    const webp = readFileSync('public' + path);
+    expect(webp.toString('ascii', 0, 4) + webp.toString('ascii', 8, 12)).toBe('RIFFWEBP');
+    expect(webp.length).toBeLessThan(160 * 1024);
+  });
+
+  it('uses every flat background the stylesheet names, and ships each one', () => {
+    const named = [...asset('flat.css').matchAll(/url\("(.+?)"\)/g)].map(([, path]) => '/' + path);
+    expect([...new Set(named)].sort()).toEqual([...backgrounds].sort());
   });
 
   it.each(creatures)('ships a 256x256 PNG at %s', path => {
@@ -208,6 +202,12 @@ describe('installable web client', () => {
     expect(wav.length).toBeGreaterThan(1024);
     expect(wav.subarray(0, 4).toString()).toBe('RIFF');
     expect(wav.subarray(8, 12).toString()).toBe('WAVE');
+    // Audible, never clipped, and silent at the end so it cannot click.
+    const samples = Array.from({ length: (wav.length - 44) / 2 }, (_, i) => Math.abs(wav.readInt16LE(44 + i * 2)));
+    const peak = samples.reduce((a, b) => Math.max(a, b)) / 32767;
+    expect(peak).toBeGreaterThan(.2);
+    expect(peak).toBeLessThan(.6);
+    expect(samples.at(-1)! / 32767).toBeLessThan(.002);
   });
 
   it('precaches only the core shell and portraits during installation', async () => {
@@ -233,10 +233,6 @@ describe('installable web client', () => {
       // Deferred assets stay on disk for on-demand caching.
       expect(existsSync('public/' + path.slice(2)), path).toBe(true);
     }
-    for (const file of ['producer', 'predator', 'guardian', 'decomposer']
-      .flatMap(role => [2, 3].map(tier => 'assets/creatures/' + role + '-' + tier + '.webp'))) {
-      expect(readFileSync('public/' + file).toString('ascii', 8, 12)).toBe('WEBP');
-    }
   });
 
   it('caches a deferred heavy asset on demand into the current cache', async () => {
@@ -254,15 +250,15 @@ describe('installable web client', () => {
     });
     let served!: Promise<unknown>;
     events.fetch({
-      request: new Request(origin + '/assets/bg/sun-gate.webp'),
+      request: new Request(origin + '/assets/bg/arena-day.webp'),
       respondWith: (promise: Promise<unknown>) => { served = promise; },
     });
     await expect(served).resolves.toBe(cacheable);
-    expect(open).toHaveBeenCalledWith('terrarium-daemon-v38');
+    expect(open).toHaveBeenCalledWith('terrarium-daemon-v39');
     expect(put).toHaveBeenCalledOnce();
     const [[cachedRequest, cachedResponse]] = put.mock.calls;
     expect(cachedResponse).toBe(cacheable);
-    expect(cachedRequest.url).toBe(origin + '/assets/bg/sun-gate.webp');
+    expect(cachedRequest.url).toBe(origin + '/assets/bg/arena-day.webp');
   });
 
   it('includes guest account backup and restore dialog controls', () => {
@@ -420,12 +416,11 @@ describe('web static hosting', () => {
         '/manifest.webmanifest': 'application/manifest+json', '/sw.js': 'text/javascript',
         '/shared/battle.js': 'text/javascript', '/shared/units.js': 'text/javascript',
         '/shared/report.js': 'text/javascript', '/shared/biomes.js': 'text/javascript',
-        '/habitat.js': 'text/javascript', '/assets/bg/habitat.webp': 'image/webp',
+        '/habitat.js': 'text/javascript', '/assets/bg/moss-cave-day.webp': 'image/webp', '/assets/fx/slash.webp': 'image/webp',
         '/forest3d.js': 'text/javascript', '/forest3d/scene.js': 'text/javascript', '/vendor/three.js': 'text/javascript',
         '/climate.js': 'text/javascript', '/assets.js': 'text/javascript', '/flat.css': 'text/css',
-        '/assets/models/producer-1.glb': 'model/gltf-binary', '/assets/portraits/producer-1.webp': 'image/webp', '/assets/bg/moonlit.webp': 'image/webp',
-        '/battle-stage.js': 'text/javascript', '/assets/bg/sun-gate.webp': 'image/webp',
-        '/assets/creatures/decomposer.webp': 'image/webp',
+        '/assets/models/producer-1.glb': 'model/gltf-binary', '/assets/portraits/producer-1.webp': 'image/webp', '/assets/bg/moss-cave-night.webp': 'image/webp',
+        '/battle-stage.js': 'text/javascript', '/assets/bg/arena-day.webp': 'image/webp',
         '/sfx.js': 'text/javascript', '/pixel-creatures.js': 'text/javascript', '/assets/sfx/place.wav': 'audio/wav',
       })) {
         const response = await app.request(path);
@@ -433,15 +428,16 @@ describe('web static hosting', () => {
         expect(response.headers.get('content-type')?.split(';')[0]).toBe(type);
         expect((await response.text()).length).toBeGreaterThan(0);
       }
-      const screenshotPaths = screenshots.map(({ src }) => src.slice(1));
-      for (const path of [...creatures, ...Object.keys(effects), ...screenshotPaths]) {
+      for (const path of creatures) {
         const response = await app.request(path);
         expect(response.status, path).toBe(200);
         expect(response.headers.get('content-type')?.split(';')[0]).toBe('image/png');
       }
-      const ogImage = await app.request('/og-image.jpg');
-      expect(ogImage.status).toBe(200);
-      expect(ogImage.headers.get('content-type')?.split(';')[0]).toBe('image/jpeg');
+      for (const path of ['/og-image.jpg', ...screenshots.map(({ src }) => src.slice(1))]) {
+        const response = await app.request(path);
+        expect(response.status, path).toBe(200);
+        expect(response.headers.get('content-type')?.split(';')[0]).toBe('image/jpeg');
+      }
       // Encoded separators survive URL normalization and reach the server's path guard.
       for (const path of ['/../package.json', '/..%2Fpackage.json', '/shared/..%2Fserver/app.js']) {
         expect([403, 404]).toContain((await app.request(path)).status);

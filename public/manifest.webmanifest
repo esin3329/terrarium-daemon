@@ -11,18 +11,32 @@
   "background_color": "#0b120e",
   "screenshots": [
     {
-      "src": "./screenshots/desktop-wide.png",
-      "sizes": "1280x720",
-      "type": "image/png",
+      "src": "./screenshots/wide-observe.jpg",
+      "sizes": "1920x1080",
+      "type": "image/jpeg",
       "form_factor": "wide",
-      "label": "테라리움 배치 보드와 비동기 전투 리플레이"
+      "label": "유리 온실 속 3D 테라리움과 생태계 상태"
     },
     {
-      "src": "./screenshots/mobile-narrow.png",
-      "sizes": "540x960",
-      "type": "image/png",
+      "src": "./screenshots/wide-battle.jpg",
+      "sizes": "1920x1080",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "두 테라리움이 마주 보는 전투 리플레이"
+    },
+    {
+      "src": "./screenshots/narrow-observe.jpg",
+      "sizes": "1080x1920",
+      "type": "image/jpeg",
       "form_factor": "narrow",
-      "label": "모바일 테라리움 편집 화면"
+      "label": "모바일 관찰 화면"
+    },
+    {
+      "src": "./screenshots/narrow-editor.jpg",
+      "sizes": "1080x1920",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "모바일 전투 배치 화면"
     }
   ],
   "icons": [
