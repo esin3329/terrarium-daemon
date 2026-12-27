@@ -27,7 +27,17 @@
 
 ### 에셋 교체
 
-그림·소리·모델 경로는 `public/assets.js` 한곳에서 정합니다. 생물 모델은 `public/assets/models/{역할}-{단계}.glb`, 목록용 그림은 `public/assets/portraits/{역할}-{단계}.webp`입니다. 다른 도구로 만든 glTF로 바꿀 때는 스킨 하나와 `idle`, `walk`, `attack`, `hit`, `faint`, `cheer` 클립(분해자는 `attack`·`hit`·`faint` 대신 `eat`·`sleep`)을 넣으세요. `npm test`가 이를 검사합니다. 현재 모델은 `scripts/models`의 코드로 만들며 `npm run models`로 다시 생성합니다. 바꾼 뒤에는 `public/sw.js`의 캐시 이름을 올리세요.
+그림·소리·모델 경로는 `public/assets.js`에서, 2D 배경 경로는 `public/flat.css`에서 정합니다. 생물 모델은 `public/assets/models/{역할}-{단계}.glb`, 목록용 그림은 `public/assets/portraits/{역할}-{단계}.webp`입니다. 다른 도구로 만든 glTF로 바꿀 때는 스킨 하나와 `idle`, `walk`, `attack`, `hit`, `faint`, `cheer` 클립(분해자는 `attack`·`hit`·`faint` 대신 `eat`·`sleep`)을 넣으세요. `npm test`가 이를 검사합니다. 현재 모델은 `scripts/models`의 코드로 만들며 `npm run models`로 다시 생성합니다. 바꾼 뒤에는 `public/sw.js`의 캐시 이름을 올리세요.
+
+모든 그림과 소리는 저장소 안의 코드로 만듭니다. 외부 에셋은 쓰지 않습니다.
+
+| 명령 | 만드는 파일 |
+| --- | --- |
+| `npm run art` | 2D 배경 15장, 전투 효과, 앱 아이콘, 공유 이미지. `npm run art -- icons`처럼 앞부분을 적으면 일부만 만듭니다. |
+| `npm run sounds` | 효과음 7개. 길이와 음량을 함께 출력합니다. |
+| `npm run screenshots` | 앱 설치 화면용 스크린샷 4장. 먼저 `npm run build`를 실행하세요. |
+
+`art`와 `screenshots`는 설치된 Chrome 또는 Edge를 화면 없이 실행합니다. 다른 위치에 있으면 `CHROME` 환경 변수로 지정하세요. 2D 배경은 게임의 3D 장면을 그대로 촬영하므로 모델이나 장면을 바꾼 뒤 다시 실행하면 됩니다. `public/favicon.svg`는 직접 편집합니다.
 
 ## 전투 리플레이
 

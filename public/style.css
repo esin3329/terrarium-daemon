@@ -272,7 +272,7 @@ dialog > * + * { margin-top: 10px } dialog form button { width: 100% } #income {
   body[data-panel=arena] { --top: 92px }
   body.compact { --sheet: 0px; --right: 0px !important; --bottom: calc(var(--bar) + 26px) }
   header { top: 8px; left: 8px; right: 8px; gap: 7px } h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
-  .hud { flex: 1; min-width: 0 } .metric { flex: 1; min-width: 0; grid-template-columns: auto 1fr; gap: 4px; padding: 10px 7px } .metric svg { width: 16px; height: 16px; grid-row: auto } .metric strong { font-size: 15px; overflow: hidden; text-overflow: ellipsis }
+  .hud { flex: 1; min-width: 0 } .metric { flex: 1 1 auto; min-width: 0; grid-template-columns: auto 1fr; gap: 4px; padding: 10px 6px } .metric svg { width: 16px; height: 16px; grid-row: auto } .metric strong { font-size: 15px; overflow: hidden; text-overflow: ellipsis }
   .layout, .compact .layout { left: 0; right: 0; top: auto; bottom: var(--bar); width: auto; height: var(--sheet); border-radius: 18px 18px 0 0; box-shadow: 0 -8px 28px #0b262530 }
   .layout > section { padding: 18px 16px }
   #fold, .compact #fold { left: 50%; top: -14px; translate: -50% 0; width: 64px; min-height: 24px; border-radius: 12px 12px 0 0 } #fold svg { rotate: 90deg } .compact #fold { top: -24px } .compact #fold svg { rotate: -90deg }
