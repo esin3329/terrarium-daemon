@@ -31,7 +31,7 @@ const sounds = ['place', 'upgrade', 'attack', 'reflect', 'win', 'loss', 'claim']
 
 // The precache list the service worker must publish, in order.
 const precacheShell = [
-  './', './index.html', './style.css', './app.js',
+  './', './index.html', './style.css', './flat.css', './app.js', './assets.js',
   './api.js', './goals.js', './replay.js', './habitat.js',
   './forest3d.js',
   './battle-stage.js', './climate.js', './pixel-creatures.js', './sfx.js',
@@ -39,16 +39,21 @@ const precacheShell = [
   './icons/icon-192.png', './icons/apple-touch-icon.png',
   './shared/battle.js', './shared/units.js', './shared/report.js', './shared/biomes.js',
   './assets/bg/habitat.webp',
-  './assets/creatures/producer.webp', './assets/creatures/predator.webp',
-  './assets/creatures/guardian.webp', './assets/creatures/decomposer.webp',
-  './assets/fx/fx_spore.png',
+  './assets/portraits/producer-1.webp', './assets/portraits/producer-2.webp', './assets/portraits/producer-3.webp',
+  './assets/portraits/predator-1.webp', './assets/portraits/predator-2.webp', './assets/portraits/predator-3.webp',
+  './assets/portraits/guardian-1.webp', './assets/portraits/guardian-2.webp', './assets/portraits/guardian-3.webp',
+  './assets/portraits/decomposer-1.webp', './assets/portraits/decomposer-2.webp', './assets/portraits/decomposer-3.webp',
   './assets/sfx/place.wav', './assets/sfx/upgrade.wav', './assets/sfx/attack.wav',
   './assets/sfx/reflect.wav', './assets/sfx/win.wav', './assets/sfx/loss.wav',
   './assets/sfx/claim.wav',
 ];
 
 // Loaded lazily on demand, so these stay out of the install-time precache.
+const roles = ['producer', 'predator', 'guardian', 'decomposer'];
+const models = roles.flatMap(role => [1, 2, 3].map(tier => './assets/models/' + role + '-' + tier + '.glb'));
 const deferredAssets = [
+  ...models, './assets/models/scenery.glb', './assets/fx/fx_spore.png',
+  ...roles.map(role => './assets/creatures/' + role + '.webp'),
   './assets/bg/moonlit.webp', './assets/bg/sun-gate.webp',
   ...['producer', 'predator', 'guardian', 'decomposer'].flatMap(role =>
     [2, 3].map(tier => './assets/creatures/' + role + '-' + tier + '.webp')),
@@ -56,7 +61,7 @@ const deferredAssets = [
   './assets/fx/fx_slash.png', './assets/fx/fx_reflect.png',
   './icons/icon-512.png', './icons/icon-maskable-512.png',
   './og-image.jpg', './screenshots/desktop-wide.png', './screenshots/mobile-narrow.png',
-  './forest3d/scene.js', './forest3d/world.js', './forest3d/creatures.js', './vendor/three.js',
+  './forest3d/scene.js', './forest3d/island.js', './forest3d/creature.js', './vendor/three.js',
 ];
 
 function jpegDimensions(jpeg: Buffer) {
@@ -205,7 +210,7 @@ describe('installable web client', () => {
     expect(wav.subarray(8, 12).toString()).toBe('WAVE');
   });
 
-  it('precaches only the core shell and tier-1 assets during installation', async () => {
+  it('precaches only the core shell and portraits during installation', async () => {
     const addAll = vi.fn();
     let install!: (event: { waitUntil: (promise: Promise<void>) => void }) => void;
     new Script(asset('sw.js')).runInNewContext({
@@ -234,7 +239,7 @@ describe('installable web client', () => {
     }
   });
 
-  it('caches a deferred heavy asset on demand into the v35 cache', async () => {
+  it('caches a deferred heavy asset on demand into the current cache', async () => {
     const origin = 'https://example.test';
     const events: Record<string, (event: unknown) => void> = {};
     // Node's `new Response()` reports type 'default'; a real basic fetch reports 'basic'.
@@ -253,7 +258,7 @@ describe('installable web client', () => {
       respondWith: (promise: Promise<unknown>) => { served = promise; },
     });
     await expect(served).resolves.toBe(cacheable);
-    expect(open).toHaveBeenCalledWith('terrarium-daemon-v37');
+    expect(open).toHaveBeenCalledWith('terrarium-daemon-v38');
     expect(put).toHaveBeenCalledOnce();
     const [[cachedRequest, cachedResponse]] = put.mock.calls;
     expect(cachedResponse).toBe(cacheable);
@@ -334,6 +339,20 @@ describe('installable web client', () => {
     }
   });
 
+  it('ships a rigged model with the clips the scene plays for every species and growth form', () => {
+    for (const path of models) {
+      const glb = readFileSync('public/' + path.slice(2));
+      expect(glb.toString('ascii', 0, 4), path).toBe('glTF');
+      const gltf = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12)));
+      const clips = gltf.animations.map((clip: { name: string }) => clip.name);
+      const needed = path.includes('decomposer') ? ['idle', 'walk', 'eat', 'sleep', 'cheer']
+        : ['idle', 'walk', 'attack', 'hit', 'faint', 'cheer'];
+      expect(clips, path).toEqual(expect.arrayContaining(needed));
+      expect(gltf.skins, path).toHaveLength(1);
+      expect(glb.length, path).toBeLessThan(600 * 1024);
+    }
+  });
+
   it('bypasses API, health, cross-origin and non-GET requests before respondWith', () => {
     const origin = 'https://example.test';
     const events: Record<string, (event: unknown) => void> = {};
@@ -403,7 +422,8 @@ describe('web static hosting', () => {
         '/shared/report.js': 'text/javascript', '/shared/biomes.js': 'text/javascript',
         '/habitat.js': 'text/javascript', '/assets/bg/habitat.webp': 'image/webp',
         '/forest3d.js': 'text/javascript', '/forest3d/scene.js': 'text/javascript', '/vendor/three.js': 'text/javascript',
-        '/climate.js': 'text/javascript', '/assets/bg/moonlit.webp': 'image/webp',
+        '/climate.js': 'text/javascript', '/assets.js': 'text/javascript', '/flat.css': 'text/css',
+        '/assets/models/producer-1.glb': 'model/gltf-binary', '/assets/portraits/producer-1.webp': 'image/webp', '/assets/bg/moonlit.webp': 'image/webp',
         '/battle-stage.js': 'text/javascript', '/assets/bg/sun-gate.webp': 'image/webp',
         '/assets/creatures/decomposer.webp': 'image/webp',
         '/sfx.js': 'text/javascript', '/pixel-creatures.js': 'text/javascript', '/assets/sfx/place.wav': 'audio/wav',

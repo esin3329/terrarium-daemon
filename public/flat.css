@@ -1,0 +1,291 @@
+/* The flat screens: shown while 3D is off, still loading, or cannot run.
+   Pictures to swap later: assets/bg/{habitat,moonlit,sun-gate}.webp. */
+.flat {
+  position: absolute; isolation: isolate; overflow: hidden; aspect-ratio: 2; border-radius: 28px;
+  width: min(100vw - var(--left) - var(--right), (100dvh - var(--top) - var(--bottom)) * 2);
+  left: calc((100vw + var(--left) - var(--right)) / 2); top: calc((100dvh + var(--top) - var(--bottom)) / 2); translate: -50% -50%;
+  background: #253b30 url("assets/bg/habitat.webp") center / 100% 100% no-repeat;
+  box-shadow: 0 0 0 3px var(--brass), 0 18px 40px #0005;
+}
+body:not([data-panel=observe],[data-panel=ranking],[data-panel=mailbox],[data-panel=codex]) .flat, .forest3d .flat { display: none }
+.moonlight,.atmosphere,.wildflowers { position: absolute; inset: 0; pointer-events: none }
+.moonlight { background: center / 100% 100% no-repeat url("assets/bg/moonlit.webp"); opacity: 0 }
+#habitat[data-light=night] .moonlight { opacity: 1 }
+#habitat[data-light=night] .sunbeam { display: none }
+#habitat[data-light=dusk] .moonlight { opacity: .32 }
+#habitat[data-light=dusk] .atmosphere { background: linear-gradient(#ff793987,#ff985346 44%,transparent 65%); mix-blend-mode: hard-light }
+.atmosphere { overflow: hidden; clip-path: polygon(0 0,100% 0,100% 51%,60% 58%,0 49%) }
+.atmosphere::before,.atmosphere::after { content: ''; position: absolute; inset: -20% }
+body[data-biome="amber-marsh"] .atmosphere {
+  backdrop-filter: sepia(.55) saturate(1.4);
+  background: linear-gradient(165deg,#ffcb5e66,#bb591838 40%,transparent 64%)
+}
+body[data-biome="titan-grove"] .atmosphere {
+  backdrop-filter: saturate(1.3);
+  background: radial-gradient(ellipse at 60% 18%,#fff5afad, #eabe543d 16%, transparent 35%),
+    linear-gradient(#00393299,#00654947 38%,transparent 60%)
+}
+#habitat[data-sky=rain] .atmosphere::before { background: #15305355 }
+#habitat[data-sky=rain] .atmosphere::after {
+  background-image: repeating-linear-gradient(102deg,transparent 0 31px,#d9faff9c 31px 32px,transparent 32px 63px);
+  mask-image: repeating-linear-gradient(174deg,transparent 0 23px,#000 38px 44px,transparent 45px 73px);
+}
+#habitat[data-sky=mist] .atmosphere::after {
+  background: radial-gradient(ellipse 45% 12% at 33% 44%,#d6ffef9c,transparent),
+    radial-gradient(ellipse 45% 14% at 73% 34%,#def4ffab,transparent)
+}
+.wildflowers { display: none }
+#habitat:not([data-growth=young]) .wildflowers { display: block }
+.wildflowers i {
+  position: absolute; left: 26%; top: 47%; width: clamp(4px,.65vw,9px); aspect-ratio: 1;
+  background: #ffef8d; box-shadow: 0 -1em #ffe0f1, 1em 0 #ffb6d3, -1em 0 #fff2ee, 0 1em #ffacc5, 0 2em #73c66e;
+  font-size: clamp(4px,.65vw,9px); transform-origin: center 220%; filter: drop-shadow(0 0 4px #f974bb)
+}
+.wildflowers i:nth-child(2) { left: 29%; top: 45%; scale: .75 }
+.wildflowers i:nth-child(3) { left: 32%; top: 48%; scale: .9 }
+.wildflowers i:nth-child(4) { left: 90%; top: 48% }
+.wildflowers i:nth-child(5) { left: 93%; top: 45%; scale: .8 }
+#habitat[data-growth=ancient] .wildflowers::after {
+  content: ''; position: absolute; inset: 0;
+  background: radial-gradient(circle,#ffe293 1px,transparent 2px) 0 0 / 83px 97px,
+    radial-gradient(circle,#ffefb1 1px,transparent 3px) 0 0 / 137px 97px;
+  filter: drop-shadow(0 0 4px #ffbf56)
+}
+@media (prefers-reduced-motion: no-preference) {
+  #habitat:not(.still) .moonlight { transition: opacity 1.4s }
+  #habitat:not(.still)[data-sky=rain] .atmosphere::after { animation: rain .68s linear infinite }
+  #habitat:not(.still)[data-sky=mist] .atmosphere::after { animation: fog 13s ease-in-out infinite alternate }
+  #habitat:not(.still) .wildflowers i { animation: sway 2s infinite alternate ease-in-out }
+  #habitat:not(.still) .wildflowers i:nth-child(even) { animation-delay: -1s }
+  #habitat:not(.still)[data-growth=ancient] .wildflowers::after { animation: pollen 8s linear infinite }
+  @keyframes rain { to { transform: translate(-16px,75px) } }
+  @keyframes fog { from { translate: -10% } to { translate: 12% } }
+  @keyframes sway { from { rotate: -12deg } to { rotate: 14deg } }
+  @keyframes pollen { to { background-position: 0 -97px } }
+}
+}
+.resident, .resident[aria-pressed=true] {
+  position: absolute; background: transparent; border: 0; padding: 0; box-shadow: none;
+  display: flex; align-items: flex-end; gap: 0; filter: drop-shadow(0 4px 2px #190c18a8)
+}
+.resident[hidden] { display: none }
+.resident:hover:enabled { background: transparent; filter: drop-shadow(0 0 6px #fff8b9) }
+.resident img { display: block; width: 100%; flex: none; transform-origin: bottom center }
+.resident[data-role=PRODUCER] { left: 9%; bottom: 50%; width: 8% }
+.resident[data-role=GUARDIAN] { left: 69%; bottom: 45%; width: 14% }
+.resident[data-role=PREDATOR] { left: 58%; bottom: 78%; width: 19% }
+.resident[data-role=DECOMPOSER] { left: 43%; bottom: 18%; width: 12% }
+.resident img + img { position: absolute; left: 94%; bottom: -5%; width: 63%; animation-delay: -1s }
+.resident[data-role=PRODUCER] img + img { left: 122%; bottom: -17%; width: 85% }
+.resident[data-role=PREDATOR] img + img { left: 86%; bottom: 13%; width: 48% }
+.resident.dormant { filter: grayscale(.7) brightness(.75) }
+.resident[aria-pressed=true]::before {
+  content: ''; position: absolute; bottom: 110%; left: 44%; width: clamp(7px,1.3vw,16px);
+  aspect-ratio: 1; border: solid #fff19b; border-width: 0 4px 4px 0; transform: rotate(45deg);
+  box-shadow: 3px 3px 4px #ad5711
+}
+@media (prefers-reduced-motion: no-preference) {
+  .resident:not(.dormant) img { animation: idle-motion 2.9s ease-in-out infinite alternate }
+  .resident[data-role=PRODUCER] { animation: forage 9s infinite }
+  .resident[data-role=PREDATOR] { animation: stalk 13s infinite }
+  .resident[data-role=GUARDIAN] { animation: patrol 13s infinite }
+  #habitat.grazing:not(.still) [data-role=GUARDIAN] { animation: graze 9s ease-in-out infinite }
+  #habitat:not(.hunting) [data-role=PREDATOR] { animation: none }
+  .resident[data-role=DECOMPOSER]:not(.dormant) { animation: compost 9s infinite }
+  @keyframes forage {
+    0%, 72%, 100% { translate: 0 0 }
+    12%, 35% { translate: 16% -9% }
+    22%, 48% { translate: 32% 4% }
+    56% { translate: 14% -6% }
+  }
+  @keyframes stalk {
+    0%, 28%, 100% { translate: 0 0 }
+    38% { translate: -5% 1% }
+    42%, 54% { translate: -18% 5% }
+    76% { translate: 4% -3% }
+  }
+  @keyframes patrol {
+    0%, 90%, 100% { translate: 0 0 }
+    42%, 60% { translate: -38% 7% }
+  }
+  @keyframes compost {
+    0%, 26%, 90%, 100% { translate: 0 0 }
+    48%, 58% { translate: 34% 2% }
+    53% { translate: 36% 7%; rotate: 7deg }
+  }
+  .weather i { position: absolute; pointer-events: none }
+  .cascade { left: 40%; top: 15%; width: 10%; height: 27%; opacity: .26;
+    background: repeating-linear-gradient(#fff0 0 12px,#cffaff 15px,#fff0 28px);
+    mask-image: radial-gradient(ellipse,#000,transparent 70%); animation: fall .85s linear infinite }
+  @keyframes fall { to { background-position-y: 56px } }
+  .ripples { left: 42%; top: 51%; width: 12%; height: 3%; border-radius: 50%;
+    border: 2px solid #d6ffff; animation: ripple 3s ease-out infinite }
+  @keyframes ripple { from { scale: .2 } to { scale: 1.6; opacity: 0 } }
+  .sunbeam { inset: 0; background: linear-gradient(55deg,transparent 25%,#fff9ae55 30%,transparent 35%);
+    clip-path: inset(0 0 48%); animation: shimmer 6s ease-in-out infinite alternate }
+  .fireflies { left: 26%; top: 31%; width: 4px; height: 4px; background: #fffc94;
+    box-shadow: 0 0 8px 3px #faff67; animation: drift 7s ease-in-out infinite }
+  .fireflies:nth-child(5) { left: 82%; top: 34%; animation-delay: -4s }
+  .fireflies:nth-child(6) { left: 54%; top: 38%; animation-delay: -2s }
+  @keyframes drift {
+    0%,100% { opacity: 0 }
+    30% { opacity: 1; translate: 14px -8px }
+    80% { opacity: .4; translate: -16px -35px }
+  }
+  #habitat:not(.editing):has([data-role=PRODUCER]:not([hidden])) .litter {
+    left: 21%; top: 44%; width: 1.6%; aspect-ratio: 2; border-radius: 100% 0;
+    background: #efac45; box-shadow: inset 0 -2px #96532b; animation: shed 9s infinite }
+  @keyframes shed {
+    0%, 6%, 55%, 100% { opacity: 0 }
+    10% { opacity: 1 }
+    25% { left: 30%; top: 52%; rotate: 120deg }
+    44%, 51% { opacity: 1; left: 58%; top: 78%; rotate: 220deg }
+    55% { left: 57%; top: 77%; scale: .1 }
+  }
+  #habitat:has([data-role=DECOMPOSER]:not(.dormant)) .network {
+    inset: 78% 18% 4% 12%; background: radial-gradient(ellipse,#ef77ff88,transparent 70%);
+    animation: shimmer 2.6s ease-in-out infinite alternate }
+  @keyframes shimmer { to { opacity: .08; translate: 3% } }
+  #habitat.still * { animation: none }
+  #habitat.still .weather { display: none }
+  @media (max-width: 680px) { .cascade { left: 38%; width: 12% } }
+  .resident:not(.dormant) img + img { animation-delay: -1.4s }
+  .resident[data-role=PRODUCER] img { animation-duration: 1.7s }
+  @keyframes idle-motion { to { transform: scale(.98,1.045) rotate(2deg) } }
+}
+/* Keep the leaf, feeding and root pulse on one observation cycle. */
+@media (prefers-reduced-motion: no-preference) {
+  #habitat:not(.editing,.still):has(.resident[data-role=DECOMPOSER]:not(.dormant)) .sap {
+    width: 1.3%; aspect-ratio: 1; background: #fff8c1; border-radius: 50%;
+    box-shadow: 0 0 6px 3px #ffc343, 0 0 15px 6px #ff8be9; animation: root-flow 9s infinite linear
+  }
+  @keyframes root-flow {
+    0%, 54%, 98%, 100% { opacity: 0; left: 57%; top: 81% }
+    58% { opacity: 1; left: 60%; top: 84% }
+    69% { left: 70%; top: 79% }
+    80% { left: 79%; top: 71% }
+    92%, 97% { left: 84%; top: 55%; opacity: 1; scale: 1.6 }
+    97% { opacity: 0 }
+  }
+  #habitat.hunting:not(.editing,.still) .prey {
+    width: 1%; aspect-ratio: 1; background: #f9ffa5; box-shadow: 0 0 7px #ffb;
+    animation: dart 13s infinite
+  }
+  @keyframes dart {
+    0%, 18%, 100% { opacity: 0; left: 48%; top: 22% }
+    23%, 36% { opacity: 1; left: 52%; top: 16% }
+    42% { opacity: 1; left: 55%; top: 20% }
+    44%, 99% { opacity: 0; left: 55%; top: 20% }
+  }
+  #habitat:not(.still)[data-sky=rain] [data-role=GUARDIAN]::after {
+    content: ''; position: absolute; inset: -12% -5% 0; border-radius: 60% 60% 30% 30%;
+    box-shadow: inset 0 4px 8px #afffff; animation: shield 4s infinite; pointer-events: none
+  }
+  @keyframes shield { 0%, 37%, 56%, 100% { opacity: 0 } 42%, 49% { opacity: 1 } }
+  #habitat:not(.still)[data-sky=mist] [data-role=PREDATOR] img { animation-duration: 5s }
+  #habitat:not(.still)[data-light=night] [data-role=PRODUCER]::after {
+    content: 'z Z'; color: #efffff; position: absolute; left: 85%; top: 10%;
+    white-space: nowrap; text-shadow: 1px 2px #122; animation: doze 4s infinite
+  }
+  @keyframes doze { from { opacity: 0 } 45% { opacity: 1 } to { translate: 20% -100%; opacity: 0 } }
+  #habitat:not(.still) [data-role=PRODUCER] img:first-child { animation: stretch 9s infinite }
+  @keyframes stretch {
+    0%, 12%, 50%, 100% { scale: 1 }
+    6% { scale: .92 1.12; rotate: -5deg }
+    55%, 89% { scale: 1 .96 }
+  }
+
+}
+
+/* The orchard, grazing trail and soil all use the same nine-second cycle. */
+@media (prefers-reduced-motion: no-preference) {
+  #habitat:not(.still):has(.resident[data-role=DECOMPOSER]:not(.dormant)) [data-role=PRODUCER] img:first-child {
+    animation-name: stretch, bloom-pulse; animation-duration: 9s, 9s;
+    animation-iteration-count: infinite; animation-direction: normal
+  }
+  @keyframes bloom-pulse {
+    0%, 87%, 100% { filter: none }
+    95% { filter: brightness(1.22) drop-shadow(0 0 5px #e4ff76) }
+  }
+  #habitat.grazing:not(.editing,.still) .berry {
+    z-index: 1; width: clamp(8px,1.65%,20px); aspect-ratio: 1; border-radius: 35% 35% 50% 50%;
+    background: #ff714a; box-shadow: inset -3px -3px #b33137, inset 2px 2px #ffcf66, 0 0 8px #ffb047;
+    animation: fruit-drop 9s infinite
+  }
+  .berry::before { content: ''; position: absolute; background: #c2ef66; width: 65%; height: 32%; bottom: 96%; left: 44%; border-radius: 100% 0 }
+  #habitat.grazing:not(.editing,.still) .humus {
+    width: 1.2%; aspect-ratio: 1; background: #bd763d; box-shadow: inset 1px 2px #f5cb7a, 3px 3px #784026;
+    animation: sink 9s infinite
+  }
+  @keyframes fruit-drop {
+    0%, 2% { left: 15%; top: 37%; scale: .2; opacity: 0 }
+    7% { left: 18%; top: 32%; scale: 1; opacity: 1 }
+    16% { left: 31%; top: 45%; rotate: 95deg }
+    22% { left: 42%; top: 39%; rotate: 180deg }
+    31% { left: 56%; top: 48%; rotate: 320deg; opacity: 1; scale: 1 }
+    35%, 100% { left: 59%; top: 48%; opacity: 0; scale: 0 }
+  }
+  @keyframes graze {
+    0%, 13%, 72%, 100% { translate: 0 0 }
+    30%, 39% { translate: -62% 4% }
+    34% { translate: -62% 8%; rotate: -7deg }
+  }
+  @keyframes sink {
+    0%, 35% { left: 71%; top: 53%; opacity: 0 }
+    38% { left: 70%; top: 55%; opacity: 1 }
+    48% { left: 61%; top: 77%; opacity: 1 }
+    54%, 100% { left: 57%; top: 78%; opacity: 0 }
+  }
+}
+/* Battle without 3D */
+body:not(.in3d) #battlefield { background: #173433 url("assets/bg/sun-gate.webp") center / cover no-repeat; border-radius: 20px; overflow: hidden }
+.in3d :is(.squad,.shot,.fighter) { display: none }
+.squad { position: absolute; top: 30%; bottom: 14%; width: 42%; display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr)); grid-auto-rows: 1fr; gap: 3% }
+#left-squad { left: 4%; direction: rtl; --direction: 1 }
+#right-squad { right: 4%; --direction: -1 }
+.squad[data-size=pair] { grid-template-columns: repeat(2,minmax(0,1fr)) }
+.squad[data-size=group] { grid-template-columns: repeat(4,minmax(0,1fr)) }
+.squad[data-size=army] { grid-template-columns: repeat(6,minmax(0,1fr)) }
+.fighter { position: relative; min-height: 0; direction: ltr }
+.fighter::before { content: ''; position: absolute; inset: 75% 8% 6%; border-radius: 50%;
+  background: radial-gradient(ellipse,#03170ff0,transparent 72%) }
+.fighter > img:first-child { position: absolute; width: 100%; height: 92%; object-fit: contain;
+  object-position: bottom; filter: drop-shadow(0 3px 3px #051711aa); transform-origin: center bottom }
+#left-squad .fighter:not(.PRODUCER) > img:first-child,
+#right-squad .fighter.PRODUCER > img:first-child { scale: -1 1 }
+.fighter progress { position: absolute; width: 68%; left: 16%; bottom: 0; height: 6%; max-height: 6px;
+  min-height: 3px; outline: 1px solid #14272a; color: #98fa99 }
+#right-squad progress { color: #ffa171 }
+.fighter.actor,.fighter.target { animation: none; outline: none; box-shadow: none }
+.fighter.actor::before { background: #ffe890; box-shadow: 0 0 14px #ffe265 }
+.fighter.target::before { background: #ff7961 }
+.fighter.fallen { opacity: .16; filter: grayscale(1) }
+.fighter:has(.dmg-pop) { z-index: 5 }
+.fighter .dmg-pop { font-size: clamp(13px,1.6vw,22px) }
+.shot { position: absolute; top: -5px; left: -5px; width: 10px; height: 10px; border-radius: 50%;
+  background: white; box-shadow: 0 0 5px 3px currentColor,0 0 14px 6px currentColor; pointer-events: none; z-index: 3 }
+.shot.counter { color: #87eaff }
+@media (prefers-reduced-motion: no-preference) {
+  body:not(:has(#habitat.still)) .fighter.actor:not(.fallen) > img:first-child { animation: lunge .27s ease-out }
+  body:not(:has(#habitat.still)) .fighter.target:not(.fallen) > img:first-child { animation: recoil .3s ease-out }
+  body:not(:has(#habitat.still)) .fighter.fallen { animation: faint .4s ease-out }
+  body:not(:has(#habitat.still)) .winner .fighter:not(.fallen) > img:first-child { animation: celebrate .42s ease-out }
+  @keyframes lunge { 42% { translate: calc(26% * var(--direction)) -8%; rotate: calc(6deg * var(--direction)) } }
+  @keyframes recoil { 55% { translate: calc(-12% * var(--direction)) 0; filter: brightness(1.8) } }
+  @keyframes faint { from { opacity: 1 } to { translate: 0 8%; opacity: .16 } }
+  @keyframes celebrate { 48% { translate: 0 -12% } }
+  body:not(:has(#habitat.still)) #battlefield.paused * { animation-play-state: paused }
+}
+body:has(#habitat.still) #arena :is(.actor,.target,#verdict) { animation: none }
+.fx-overlay { position: absolute; inset: -14%; width: 128%; height: 128%; object-fit: contain; pointer-events: none; z-index: 4; animation: fx-burst .38s ease-out forwards }
+.dmg-pop { position: absolute; left: 50%; top: 8%; transform: translateX(-50%); font: 800 15px/1 var(--font); color: #ff9d8a; text-shadow: 0 1px 4px #000,0 0 8px #000; pointer-events: none; z-index: 5; white-space: nowrap; animation: dmg-float .62s ease-out forwards }
+.dmg-pop.reflect-pop { color: #7dd3fc }
+@keyframes fx-burst { from { transform: scale(.72) } to { transform: scale(1.12); opacity: 0 } }
+@keyframes dmg-float { 55% { opacity: 1 } to { transform: translate(-50%,-24px); opacity: 0 } }
+@media (max-width: 699px) {
+  .resident[data-role=PRODUCER] { width: 11% }
+  .squad { top: 24%; bottom: 15%; gap: 4% 1% }
+  .squad[data-size=party] { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .squad[data-size=army] { grid-template-columns: repeat(4,minmax(0,1fr)) }
+}

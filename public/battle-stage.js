@@ -1,9 +1,11 @@
 import { formName, portrait } from './habitat.js';
+import { battle3d } from './forest3d.js';
 
 const byId = id => document.getElementById(id);
 const field = byId('battlefield');
 
 export function clearStage() {
+  battle3d.clear();
   for (const side of ['left', 'right']) {
     byId(side + '-squad').replaceChildren();
     byId(side + '-squad').classList.remove('winner');
@@ -46,9 +48,11 @@ export function deploy(side, board, team, mine) {
         { opacity: 1, transform: 'none' },
       ], { duration: 360, easing: 'ease-out' });
     }
-    Object.assign(entry, { fighter, hp, name, role: unit.role });
+    Object.assign(entry, { fighter, hp, name, role: unit.role, side, id: unit.id });
   }
   score(side, team);
+  battle3d.deploy(side, board);
+  if (mine) battle3d.viewer(side);
 }
 
 export function score(side, team) {
@@ -64,7 +68,15 @@ export function score(side, team) {
   gauge.value = current;
 }
 
-export function strike(from, to, reflected, speed) {
+/** One logged hit: the 3D arena plays both halves itself, the flat field draws a dot for each. */
+export function strike(from, to, step, speed) {
+  battle3d.strike(from, to, step.damage, step.reflected, speed);
+  if (document.body.classList.contains('in3d')) return;
+  shoot(from, to, false, speed);
+  if (step.reflected > 0) shoot(to, from, true, speed);
+}
+
+function shoot(from, to, reflected, speed) {
   const shot = document.createElement('i');
   shot.className = 'shot ' + (reflected ? 'counter' : from.role);
   const origin = field.getBoundingClientRect();
@@ -85,10 +97,12 @@ export function strike(from, to, reflected, speed) {
 export function markHit(entry) {
   entry.hp.value = entry.bar.value;
   entry.fighter.classList.toggle('fallen', !entry.bar.value);
+  battle3d.health(entry.side, entry.id, entry.bar.value / entry.bar.max);
 }
 
 export function pauseStage(paused) {
   field.classList.toggle('paused', paused);
+  battle3d.pause(paused);
   for (const el of field.querySelectorAll('.shot')) {
     for (const motion of el.getAnimations()) paused ? motion.pause() : motion.play();
   }
@@ -97,6 +111,7 @@ export function pauseStage(paused) {
 export function finishStage(title, winner) {
   byId(winner === 'ATTACKER' ? 'left-squad' : 'right-squad').classList.add('winner');
   pauseStage(false);
+  battle3d.finish(winner === 'ATTACKER' ? 'left' : 'right');
   byId('battle-call').textContent = title;
   for (const el of field.querySelectorAll('.shot,.dmg-pop,.fx-overlay')) el.remove();
 }

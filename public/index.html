@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>테라리움 데몬 · Terrarium Daemon</title>
   <meta name="description" content="작은 생태계에 유닛을 배치하고 다른 테라리움에 침공하세요.">
   <meta property="og:type" content="website">
@@ -23,6 +23,7 @@
   <meta name="theme-color" content="#0f1c15">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="flat.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -43,26 +44,60 @@
   <symbol id="lens" viewBox="0 0 24 24"><circle cx="14" cy="10" r="7"/><path d="M9 15l-7 7"/></symbol>
   <symbol id="trophy" viewBox="0 0 24 24"><path d="M6 3h12v6a6 6 0 0 1-12 0zM6 5H2q0 7 5 7m11-7h4q0 7-5 7M12 15v6m-5 0h10"/></symbol>
   <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q7 2 1 4v15q6-2 11 2 5-4 11-2V4Q17 2 12 6v15"/></symbol>
+  <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
 </svg>
 <main>
+  <div id="habitat">
+    <div class="flat">
+      <div class="moonlight" aria-hidden="true"></div>
+      <div class="atmosphere" aria-hidden="true"></div>
+      <div class="wildflowers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="weather" aria-hidden="true">
+        <i class="cascade"></i><i class="ripples"></i><i class="sunbeam"></i>
+        <i class="fireflies"></i><i class="fireflies"></i><i class="fireflies"></i>
+        <i class="berry"></i><i class="humus"></i><i class="litter"></i><i class="network"></i><i class="sap"></i><i class="prey"></i>
+      </div>
+      <button class="resident" data-role="PRODUCER"></button>
+      <button class="resident" data-role="GUARDIAN"></button>
+      <button class="resident" data-role="PREDATOR"></button>
+      <button class="resident" data-role="DECOMPOSER"></button>
+    </div>
+    <div class="board-stage" hidden><div id="board" class="grid"></div></div>
+  </div>
+  <div id="battlefield" role="group" aria-label="전장" hidden>
+    <div class="scoreboard">
+      <div><b id="left-side">공격</b><span id="left-count"></span><progress id="left-life" aria-label="공격 진영 체력" value="0"></progress></div>
+      <strong id="turn">대기</strong>
+      <div><b id="right-side">방어</b><span id="right-count"></span><progress id="right-life" aria-label="방어 진영 체력" value="0"></progress></div>
+    </div>
+    <div class="squad" id="left-squad"></div>
+    <div class="squad" id="right-squad"></div>
+    <div id="battle-idle">아직 볼 전투가 없어요<small>침공하거나 우편함에서 전투를 골라 보세요.</small></div>
+    <div id="battle-call"></div>
+  </div>
+  <!-- The part of the stage that no panel covers. The 3D camera frames its subject inside it. -->
+  <div id="frame" aria-hidden="true"></div>
+
   <header>
     <h1><img src="favicon.svg" alt="">테라리움 데몬</h1>
     <div class="hud" role="group" aria-label="생태계 자원">
-    <div class="metric"><svg><use href="#leaf"/></svg>바이오매스<strong id="bio"></strong><small id="net"></small></div>
-    <div class="metric"><svg><use href="#dots"/></svg>포자<strong id="spores"></strong><small id="rate"></small></div>
-    <div class="metric"><svg><use href="#bolt"/></svg>전투력<strong id="power"></strong><small id="count"></small></div>
-      <div class="metric"><svg><use href="#roots"/></svg>양분<strong id="nutrients"></strong><small id="soil-rate"></small></div>
+      <div class="metric bio"><svg><use href="#leaf"/></svg><span>바이오매스</span><strong id="bio"></strong><small id="net"></small></div>
+      <div class="metric spore"><svg><use href="#dots"/></svg><span>포자</span><strong id="spores"></strong><small id="rate"></small></div>
+      <div class="metric might"><svg><use href="#bolt"/></svg><span>전투력</span><strong id="power"></strong><small id="count"></small></div>
+      <div class="metric earth"><svg><use href="#roots"/></svg><span>양분</span><strong id="nutrients"></strong><small id="soil-rate"></small></div>
     </div>
     <details class="settings">
       <summary aria-label="설정"><svg><use href="#gear"/></svg></summary>
       <section>
-    <div class="line identity"><span id="connection"></span><span id="guest">게스트</span></div>
-    <div class="line"><button id="mute" aria-pressed="false" aria-label="효과음 음소거"><svg><use href="#volume"/></svg>효과음</button>
-      <button id="compact" aria-pressed="false"><svg><use href="#screen"/></svg>컴팩트 바</button>
-      <button id="install"><svg><use href="#download"/></svg>앱 설치</button></div>
-        <button id="sync"><svg><use href="#refresh"/></svg>동기화</button>
-        <button id="depth" aria-pressed="false">3D 숲</button>
-        <button id="motion" aria-pressed="true">생태계 움직임</button>
+        <div class="line identity"><span id="connection"></span><span id="guest">게스트</span></div>
+        <div class="choices">
+          <button id="mute" aria-pressed="false" aria-label="효과음 음소거"><svg><use href="#volume"/></svg>효과음</button>
+          <button id="motion" aria-pressed="true">생태계 움직임</button>
+          <button id="depth" aria-pressed="false">3D 화면</button>
+          <button id="compact" aria-pressed="false"><svg><use href="#screen"/></svg>패널 접기</button>
+          <button id="sync"><svg><use href="#refresh"/></svg>동기화</button>
+          <button id="install"><svg><use href="#download"/></svg>앱 설치</button>
+        </div>
         <button id="backup" type="button">계정 · 닉네임과 백업</button>
         <div class="climate-controls">
           <label>바이옴 <select id="biome"></select></label>
@@ -79,49 +114,11 @@
       </section>
     </details>
   </header>
+
   <div class="layout">
+    <button id="fold" type="button" aria-expanded="true" aria-label="패널 접기"><svg><use href="#chevron"/></svg></button>
     <section id="observe" aria-label="이끼 동굴 생태계">
-    <div id="editor" hidden>
-      <div class="line heading"><h2><svg><use href="#leaf"/></svg>전투 배치</h2><div class="line editor-actions"><button id="pixel-art" type="button" aria-pressed="true">픽셀 아트</button><button id="reset">초기 배치</button><button id="finish-edit">관찰로</button></div></div>
-      <div id="tools" class="line">
-        <button aria-pressed="true"><svg><use href="#refresh"/></svg>역할 변경</button>
-        <button aria-pressed="false">강화</button><button aria-pressed="false">약화</button><button aria-pressed="false">지우기</button>
-        <button aria-pressed="false">이동</button>
-      </div>
-      <div class="line hint"><span>전열 · 방어 +10%</span><button id="undo" disabled>되돌리기</button></div>
-      <div id="preview" role="status"></div>
-      </div>
-      <div id="habitat">
-        <div class="moonlight" aria-hidden="true"></div>
-        <div class="atmosphere" aria-hidden="true"></div>
-        <div class="wildflowers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-        <div id="climate"></div>
-        <div class="weather" aria-hidden="true">
-          <i class="cascade"></i><i class="ripples"></i><i class="sunbeam"></i>
-          <i class="fireflies"></i><i class="fireflies"></i><i class="fireflies"></i>
-          <i class="berry"></i><i class="humus"></i><i class="litter"></i><i class="network"></i><i class="sap"></i><i class="prey"></i>
-        </div>
-        <button class="resident" data-role="PRODUCER"></button>
-        <button class="resident" data-role="GUARDIAN"></button>
-        <button class="resident" data-role="PREDATOR"></button>
-        <button class="resident" data-role="DECOMPOSER"></button>
-      <div class="board-stage" hidden>
-        <div id="board" class="grid"></div>
-        <div class="spores" aria-hidden="true">
-          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
-          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
-          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
-          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
-          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
-          <img class="spore-mote" src="assets/fx/fx_spore.png" alt="" decoding="async">
-        </div>
-      </div>
-        <div id="field-note" aria-live="polite"></div>
-      </div>
-      <div id="placement-info" hidden>
-      <div class="line legend"><span class="PRODUCER">생 · 생산자</span><span class="PREDATOR">육 · 육식동물</span><span class="GUARDIAN">초 · 초식동물</span></div>
-      <div class="inspect line"><div id="unit"></div><div><b id="cost"></b><small id="afford"></small></div></div>
-    </div>
+      <div class="heading"><h2 id="place"></h2><span id="climate"></span></div>
       <div id="growth-track"><span id="next-forest"></span><progress id="forest-meter" aria-label="숲 성장"></progress></div>
       <details id="ecosystem" open>
         <summary><b id="stability"></b><meter id="stability-bar" min="0" max="100" aria-label="생태계 안정도"></meter><span id="bonus"></span></summary>
@@ -132,29 +129,60 @@
         <p id="advice"></p>
       </details>
       <details id="care">
-        <summary>생물 돌보기 · <span id="care-name"></span></summary>
+        <summary>생물 돌보기 <span id="care-name"></span></summary>
         <div class="care-body">
-          <div id="forms"></div>
-          <div>
-            <select id="individual" aria-label="돌볼 개체 선택"></select>
-            <div class="line">
-              <button id="feed">먹이 주기</button>
-              <button id="grow">강화</button>
-              <button id="relocate">위치 이동</button>
-            </div>
-            <div id="upgrade-cost"></div>
-            <div id="shortfall"></div>
-            <div id="care-hint"></div>
-            <strong id="care-result" role="status"></strong>
+          <div id="field-note" aria-live="polite"></div>
+          <select id="individual" aria-label="돌볼 개체 선택"></select>
+          <div class="line">
+            <button id="feed">먹이 주기</button>
+            <button id="grow">강화</button>
+            <button id="relocate">위치 이동</button>
           </div>
+          <div id="upgrade-cost"></div>
+          <div id="shortfall"></div>
+          <div id="care-hint"></div>
+          <strong id="care-result" role="status"></strong>
+          <div id="forms"></div>
         </div>
       </details>
+      <details id="soil">
+        <summary>토양 순환 <span id="soil-flow"></span></summary>
+        <div class="soil-stores">
+          <label>낙엽 <output id="leaves"></output><meter id="leaf-meter" min="0" max="120"></meter></label>
+          <label>유기물 <output id="organic"></output><meter id="organic-meter" min="0" max="120"></meter></label>
+          <label>양분 <output id="stock"></output><meter id="stock-meter" min="0" max="120"></meter></label>
+        </div>
+        <small>낙엽 2 + 유기물 1 → 양분 1 · 분당 최대 <span id="limit"></span>개 분해 · 각 120개까지 저장</small>
+        <p id="soil-detail"></p>
+      </details>
+      <details id="goals" hidden>
+        <summary id="goal-summary"></summary>
+        <div class="goal-grid">
+          <div><h3>일일 미션</h3><small>한국 시간 매일 0시 초기화</small><ul id="daily"></ul></div>
+          <div><h3>누적 업적</h3><small>달성한 배지는 계속 유지됩니다.</small><ul id="badges"></ul></div>
+        </div>
+        <small>직접 시작한 침공과 우편함에서 받은 보상을 집계합니다. 자동 침공과 방어는 침공 횟수에서 제외됩니다.</small>
+      </details>
+      <button id="guide-open" hidden>첫 플레이 안내</button>
     </section>
-    <section id="ranking" hidden>
-      <div class="line heading">
-        <h2><svg><use href="#trophy"/></svg>테라리움 순위</h2>
-        <button id="rank-refresh"><svg><use href="#refresh"/></svg>새로고침</button>
+    <section id="editor" aria-label="전투 배치" hidden>
+      <div class="heading"><h2>전투 배치</h2><button id="finish-edit">관찰로</button></div>
+      <div id="palette" role="group" aria-label="심을 생물"></div>
+      <div id="tools" role="group" aria-label="편집 도구">
+        <button aria-pressed="true">역할 변경</button><button aria-pressed="false">강화</button>
+        <button aria-pressed="false">약화</button><button aria-pressed="false">지우기</button>
+        <button aria-pressed="false">이동</button>
       </div>
+      <div id="preview" role="status"></div>
+      <div class="inspect"><div id="unit"></div><div><b id="cost"></b><small id="afford"></small></div></div>
+      <div class="line editor-actions">
+        <button id="undo" disabled>되돌리기</button><button id="reset">초기 배치</button>
+        <button id="pixel-art" type="button" aria-pressed="true">새 그림</button>
+      </div>
+      <p class="hint">맨 왼쪽 금색 열이 전열이에요. 전열에 선 생물은 방어가 10% 올라요. 생물을 끌어서 옮길 수도 있어요.</p>
+    </section>
+    <section id="ranking" aria-label="순위" hidden>
+      <div class="heading"><h2>테라리움 순위</h2><button id="rank-refresh"><svg><use href="#refresh"/></svg>새로고침</button></div>
       <div class="rank-tabs" role="group" aria-label="순위 기준">
         <button id="rank-power" aria-pressed="true">전투력</button>
         <button id="rank-stability" aria-pressed="false">안정도</button>
@@ -163,101 +191,73 @@
       <p id="rank-me" role="status"></p>
       <ol id="rank-rows"></ol>
     </section>
-    <section id="codex" hidden>
-      <h2 id="codex-title">이끼 동굴 도감</h2>
-      <p id="forest-growth"></p>
-      <p>생산자 → 소비자(초식·육식) → 분해자 → 생산자. 사냥을 해도 내 생물은 사라지지 않아요.</p>
-      <h3 id="balance"></h3>
-      <p id="balance-tip"></p>
-      <small>열매와 초식동물, 사냥감과 육식동물, 분해 수요와 처리 능력 중 가장 낮은 충족률이 안정도예요. 안정도 80% 이상이면 바이오매스를 매분 1 더 얻어요. 균형이 깨져도 생물이 사라지거나 기본 수익이 깎이지 않아요.</small>
+    <section id="codex" aria-label="도감" hidden>
+      <div class="heading"><h2 id="codex-title">이끼 동굴 도감</h2></div>
       <div id="codex-progress">
         <strong id="codex-count"></strong>
         <progress id="codex-bar" max="12" value="0" aria-label="도감 발견 진행도"></progress>
       </div>
       <div id="species"></div>
-      <p>매분 생산자 레벨만큼 열매와 낙엽이 생겨요. 초식동물은 레벨만큼 열매를 먹고 먹은 만큼 유기물을 남겨요. 육식동물도 레벨만큼 유기물을 남겨요. 낙엽 2와 유기물 1마다 뿌리에 바이오매스 1을 공급해요(최대 5/분).</p>
-      <small>관찰 화면에서 생물을 선택해 돌보세요. 레벨 4와 8에 진화합니다. 분해자는 전투 칸을 차지하지 않고 먹이를 먹으면 성장해요. 진화할 때마다 분당 최대 분해량이 5 → 6 → 7로 늘어납니다.</small>
+      <h3 id="balance"></h3>
+      <p id="balance-tip"></p>
+      <p id="forest-growth"></p>
+      <details>
+        <summary>생태계는 이렇게 돌아가요</summary>
+        <p>생산자 → 소비자(초식·육식) → 분해자 → 생산자. 사냥을 해도 내 생물은 사라지지 않아요.</p>
+        <p>열매와 초식동물, 사냥감과 육식동물, 분해 수요와 처리 능력 중 가장 낮은 충족률이 안정도예요. 안정도 80% 이상이면 바이오매스를 매분 1 더 얻어요. 균형이 깨져도 생물이 사라지거나 기본 수익이 깎이지 않아요.</p>
+        <p>매분 생산자 레벨만큼 열매와 낙엽이 생겨요. 초식동물은 레벨만큼 열매를 먹고 먹은 만큼 유기물을 남겨요. 육식동물도 레벨만큼 유기물을 남겨요. 낙엽 2와 유기물 1마다 뿌리에 바이오매스 1을 공급해요(최대 5/분).</p>
+        <p>관찰 화면에서 생물을 선택해 돌보세요. 레벨 4와 8에 진화합니다. 분해자는 전투 칸을 차지하지 않고 먹이를 먹으면 성장해요. 진화할 때마다 분당 최대 분해량이 5 → 6 → 7로 늘어납니다.</p>
+      </details>
     </section>
-    <section id="arena" hidden>
-      <div class="line heading"><h2><svg><use href="#play"/></svg>전투 리플레이</h2><small id="parity"></small></div>
-      <div id="battlefield" aria-label="태양문 전장">
-        <div class="scoreboard">
-          <div><b id="left-side">공격</b><span id="left-count"></span><progress id="left-life" aria-label="공격 진영 체력" value="0"></progress></div>
-          <strong id="turn">대기</strong>
-          <div><b id="right-side">방어</b><span id="right-count"></span><progress id="right-life" aria-label="방어 진영 체력" value="0"></progress></div>
-        </div>
-        <div class="squad" id="left-squad"></div>
-        <div class="squad" id="right-squad"></div>
-        <div id="battle-idle">태양문 전장<small>침공을 시작하거나 우편함에서 전투를 선택하세요.</small></div>
-        <div id="battle-call"></div>
-      </div>
+    <section id="arena" aria-label="전투 기록" hidden>
+      <div class="heading"><h2>전투 리플레이</h2><small id="parity"></small></div>
       <progress class="replay-bar" id="timeline" aria-label="리플레이 진행률" value="0" max="1"></progress>
-      <div class="line controls">
-        <select id="speed" aria-label="재생 속도"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+      <div class="controls">
         <button id="pause" disabled>일시정지</button>
-        <button id="again" disabled>다시 보기</button><button id="skip" disabled>건너뛰기</button>
+        <select id="speed" aria-label="재생 속도"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+        <button id="skip" disabled>건너뛰기</button><button id="again" disabled>다시 보기</button>
       </div>
-      <div id="log" tabindex="0" aria-label="전투 기록">침공하거나 우편함에서 전투를 선택하세요.</div>
       <div id="verdict" role="status" hidden></div>
       <div id="result-actions" hidden>
-        <button id="adjust">배치 수정</button>
         <button id="collect" class="claim" hidden>보상 받기</button>
+        <button id="adjust">배치 수정</button>
         <span id="collected" role="status"></span>
       </div>
-      <details id="formation">
-        <summary>전투 배치 보기</summary>
-        <div class="fight">
-          <div>공격 진영<div id="attack" class="grid"></div></div><em>VS</em>
-          <div>방어 진영<div id="defend" class="grid"></div></div>
-        </div>
-      </details>
+      <div id="log" tabindex="0" role="log" aria-live="off" aria-label="전투 기록">침공하거나 우편함에서 전투를 선택하세요.</div>
       <details id="report" hidden>
         <summary>전투 분석</summary>
         <div id="stats"></div>
       </details>
+      <details id="formation">
+        <summary>전투 배치 보기</summary>
+        <div class="fight">
+          <div>공격 진영<div id="attack" class="grid"></div></div>
+          <div>방어 진영<div id="defend" class="grid"></div></div>
+        </div>
+      </details>
     </section>
-    <section id="mailbox" hidden>
-      <div class="line heading"><h2><svg><use href="#mail"/></svg>우편함</h2><button id="all" hidden>모두 받기</button></div>
-      <div class="line tabs"><button id="rewards" aria-pressed="true">보상 (0)</button><button id="defenses" aria-pressed="false">방어 (0)</button></div>
+    <section id="mailbox" aria-label="우편함" hidden>
+      <div class="heading"><h2>우편함</h2><button id="all" hidden>모두 받기</button></div>
+      <div class="tabs"><button id="rewards" aria-pressed="true">보상 (0)</button><button id="defenses" aria-pressed="false">방어 (0)</button></div>
       <div id="receipt" role="status" hidden></div>
       <div id="rows"></div>
     </section>
   </div>
+
+  <aside id="guide" aria-label="첫 플레이 안내">
+    <div aria-live="polite"><strong id="guide-title"></strong><p id="guide-copy"></p></div>
+    <div class="line"><button id="guide-go"></button><button id="guide-close">건너뛰기</button></div>
+  </aside>
+  <div class="feedback"><span id="status" role="status">연결 중…</span><span id="idle"></span></div>
   <nav aria-label="테라리움 메뉴">
     <button data-panel="observe"><svg><use href="#lens"/></svg>관찰</button>
     <button data-panel="editor"><svg><use href="#leaf"/></svg>배치</button>
     <button data-panel="codex"><svg><use href="#book"/></svg>도감</button>
     <button id="rank-btn" data-panel="ranking"><svg><use href="#trophy"/></svg>순위</button>
     <button id="inbox" data-panel="mailbox"><svg><use href="#mail"/></svg>우편함</button>
-    <button data-panel="arena"><svg><use href="#play"/></svg>전투 기록</button>
+    <button data-panel="arena"><svg><use href="#play"/></svg>전투</button>
     <button id="raid"><svg><use href="#swords"/></svg><span id="raidLabel">침공</span></button>
   </nav>
-  <details id="soil">
-    <summary>토양 순환 <span id="soil-flow"></span></summary>
-    <div class="soil-stores">
-      <label>낙엽 <output id="leaves"></output><meter id="leaf-meter" min="0" max="120"></meter></label>
-      <label>유기물 <output id="organic"></output><meter id="organic-meter" min="0" max="120"></meter></label>
-      <label>양분 <output id="stock"></output><meter id="stock-meter" min="0" max="120"></meter></label>
-    </div>
-    <small>낙엽 2 + 유기물 1 → 양분 1 · 분당 최대 <span id="limit"></span>개 분해 · 각 120개까지 저장</small>
-    <p id="soil-detail"></p>
-  </details>
-  <div class="feedback line"><span id="status" role="status">연결 중…</span><span id="idle"></span></div>
-  <div class="journey">
-    <button id="guide-open" hidden>첫 플레이 안내</button>
-    <aside id="guide" aria-label="첫 플레이 안내">
-      <div aria-live="polite"><strong id="guide-title"></strong><p id="guide-copy"></p></div>
-      <div class="line"><button id="guide-go"></button><button id="guide-close">건너뛰기</button></div>
-    </aside>
-  </div>
-  <details id="goals" hidden>
-    <summary id="goal-summary"></summary>
-    <div class="goal-grid">
-      <div><h2>일일 미션</h2><small>한국 시간 매일 0시 초기화</small><ul id="daily"></ul></div>
-      <div><h2>누적 업적</h2><small>달성한 배지는 계속 유지됩니다.</small><ul id="badges"></ul></div>
-    </div>
-    <small>직접 시작한 침공과 우편함에서 받은 보상을 집계합니다. 자동 침공과 방어는 침공 횟수에서 제외됩니다.</small>
-  </details>
 </main>
 <dialog id="settlement" aria-labelledby="settlement-title">
   <h2 id="settlement-title">돌아오신 걸 환영합니다</h2>

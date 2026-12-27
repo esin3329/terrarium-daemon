@@ -1,10 +1,9 @@
-const CACHE = 'terrarium-daemon-v37';
-// Only the app shell plus the default (tier-1) visual set is precached. Heavy and
-// situational assets (night/sun-gate backgrounds, tier-2/3 sprites, opt-in pixel
-// illustration styles, slash/reflect VFX, large icons, screenshots) stay on disk
-// and are cached on demand by the networkFirst handler below.
+const CACHE = 'terrarium-daemon-v38';
+// The app shell, the flat scene's default background, every portrait and the sounds are precached.
+// Heavy or situational files (3D modules, models, other backgrounds, the hand-drawn set, battle
+// effects, large icons, screenshots) are cached on demand by the networkFirst handler below.
 const SHELL = [
-  './', './index.html', './style.css', './app.js',
+  './', './index.html', './style.css', './flat.css', './app.js', './assets.js',
   './api.js', './goals.js', './replay.js', './habitat.js',
   './forest3d.js',
   './battle-stage.js', './climate.js', './pixel-creatures.js', './sfx.js',
@@ -12,9 +11,10 @@ const SHELL = [
   './icons/icon-192.png', './icons/apple-touch-icon.png',
   './shared/battle.js', './shared/units.js', './shared/report.js', './shared/biomes.js',
   './assets/bg/habitat.webp',
-  './assets/creatures/producer.webp', './assets/creatures/predator.webp',
-  './assets/creatures/guardian.webp', './assets/creatures/decomposer.webp',
-  './assets/fx/fx_spore.png',
+  './assets/portraits/producer-1.webp', './assets/portraits/producer-2.webp', './assets/portraits/producer-3.webp',
+  './assets/portraits/predator-1.webp', './assets/portraits/predator-2.webp', './assets/portraits/predator-3.webp',
+  './assets/portraits/guardian-1.webp', './assets/portraits/guardian-2.webp', './assets/portraits/guardian-3.webp',
+  './assets/portraits/decomposer-1.webp', './assets/portraits/decomposer-2.webp', './assets/portraits/decomposer-3.webp',
   './assets/sfx/place.wav', './assets/sfx/upgrade.wav', './assets/sfx/attack.wav',
   './assets/sfx/reflect.wav', './assets/sfx/win.wav', './assets/sfx/loss.wav',
   './assets/sfx/claim.wav',

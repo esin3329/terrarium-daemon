@@ -4,6 +4,8 @@ import { GLTFLoader } from '../vendor/three.js';
 import { modelUrl, sceneryUrl } from '../assets.js';
 
 export const time = { value: 0 };
+/** Phones and small-memory devices get thinner planting and a smaller shadow map. */
+export const lite = matchMedia('(pointer: coarse)').matches || (navigator.deviceMemory ?? 8) <= 4;
 export function random(seed) {
   return () => {
     seed = (seed + 0x6d2b79f5) | 0;
